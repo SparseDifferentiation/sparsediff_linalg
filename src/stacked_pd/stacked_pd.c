@@ -18,6 +18,7 @@
 #include "internal/stacked_pd.h"
 
 #include "internal/stacked_pd_linalg.h"
+#include "internal/utils.h"
 #include "sparsediff_linalg/matrix.h"
 #include "sparsediff_linalg/tracked_alloc.h"
 #include <assert.h>
@@ -36,6 +37,7 @@ void stacked_pd_free(matrix *self)
     sp_free(spd->blocks);
     sp_free(spd->src_block_idx_p);
     sp_free(spd->src_block_idx);
+    sp_free(spd->row_to_block);
 
     if (spd->pre_coalesce != NULL)
     {
@@ -250,9 +252,12 @@ static void wire_vtable(stacked_pd *spd)
     spd->base.row_reduce_fill_values = stacked_pd_vtable_row_reduce_fill_values;
 }
 
-matrix *new_stacked_pd_unchecked(int m, int n, int n_blocks, permuted_dense **blocks,
-                                 const int *src_block_idx_p,
-                                 const int *src_block_idx)
+/* Everything of a stacked_pd except its values: base.nnz and base.x are left
+   for the caller to set. */
+static stacked_pd *new_stacked_pd_no_values(int m, int n, int n_blocks,
+                                            permuted_dense **blocks,
+                                            const int *src_block_idx_p,
+                                            const int *src_block_idx)
 {
     assert((src_block_idx_p == NULL) == (src_block_idx == NULL));
 
@@ -262,12 +267,6 @@ matrix *new_stacked_pd_unchecked(int m, int n, int n_blocks, permuted_dense **bl
     stacked_pd *spd = (stacked_pd *) sp_calloc(1, sizeof(stacked_pd));
     spd->base.m = m;
     spd->base.n = n;
-    int nnz = 0;
-    for (int k = 0; k < n_blocks; k++)
-    {
-        nnz += blocks[k]->base.nnz;
-    }
-    spd->base.nnz = nnz;
     wire_vtable(spd);
 
     spd->n_blocks = n_blocks;
@@ -303,6 +302,22 @@ matrix *new_stacked_pd_unchecked(int m, int n, int n_blocks, permuted_dense **bl
         }
     }
 
+    return spd;
+}
+
+matrix *new_stacked_pd_unchecked(int m, int n, int n_blocks, permuted_dense **blocks,
+                                 const int *src_block_idx_p,
+                                 const int *src_block_idx)
+{
+    stacked_pd *spd = new_stacked_pd_no_values(m, n, n_blocks, blocks,
+                                               src_block_idx_p, src_block_idx);
+    int nnz = 0;
+    for (int k = 0; k < n_blocks; k++)
+    {
+        nnz += blocks[k]->base.nnz;
+    }
+    spd->base.nnz = nnz;
+
     // ---------------------------------------------------------------------------
     // Absorb each block's X into a single shared values buffer owned by this spd.
     // ----------------------------------------------------------------------------
@@ -322,6 +337,28 @@ matrix *new_stacked_pd_unchecked(int m, int n, int n_blocks, permuted_dense **bl
         spd->blocks[k]->base.x = spd->blocks[k]->X;
         spd->blocks[k]->owns_X = false;
         offset += nnz_block;
+    }
+
+    return &spd->base;
+}
+
+matrix *new_stacked_pd_shared_x(int m, int n, int n_blocks, permuted_dense **blocks)
+{
+    stacked_pd *spd = new_stacked_pd_no_values(m, n, n_blocks, blocks, NULL, NULL);
+    int max_nnz = 0;
+    for (int k = 0; k < n_blocks; k++)
+    {
+        assert(blocks[k]->X == NULL);
+        max_nnz = MAX(max_nnz, blocks[k]->base.nnz);
+    }
+    spd->base.nnz = max_nnz;
+    spd->base.x = (double *) sp_malloc(max_nnz * sizeof(double));
+
+    for (int k = 0; k < n_blocks; k++)
+    {
+        spd->blocks[k]->X = spd->base.x;
+        spd->blocks[k]->base.x = spd->base.x;
+        spd->blocks[k]->owns_X = false;
     }
 
     return &spd->base;

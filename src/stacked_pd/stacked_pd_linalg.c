@@ -99,11 +99,11 @@ void transpose_spd_fill_values(const stacked_pd *A, stacked_pd *C)
 //
 // Used by kernels of the shape C = f(spd_iter, X) where spd_iter is a
 // stacked_pd we iterate, and each per-block partial f(spd_iter->blocks[k], X)
-// is a PD. The partials' row_perms (and cells) may overlap across k, so we
-// collect them via new_stacked_pd_unchecked, coalesce with the _unchecked
-// variant, and use the accumulating scatter at fill time. The raw spd is
-// stashed on out->pre_coalesce so fill can refresh per-block values without
-// reallocating structure.
+// is a PD. C is the sum of the partials, whose row_perms (and cells) may
+// overlap across k. A sum does not need its terms stored: the partials keep
+// their structure but share one values buffer (new_stacked_pd_shared_x, stashed
+// on out->pre_coalesce), and fill computes one partial at a time and adds it
+// into C. The partials' structure is coalesced with the _unchecked variant.
 //
 // (Cm, Cn) is the output global shape. For "spd is the BTA's left operand"
 // callers (BTA_spd_pd / BTA_spd_csc / BTA_spd_spd) and the ATA self-case,
@@ -130,8 +130,14 @@ static matrix *spd_blockwise_alloc_coalesce(const stacked_pd *spd_iter, int Cm,
     for (int k = 0; k < n_blocks; k++)
     {
         partials[k] = (permuted_dense *) op(spd_iter->blocks[k], ctx);
+
+        /* keep the partial's structure, drop its values */
+        sp_free(partials[k]->X);
+        partials[k]->X = NULL;
+        partials[k]->base.x = NULL;
+        partials[k]->owns_X = false;
     }
-    matrix *raw = new_stacked_pd_unchecked(Cm, Cn, n_blocks, partials, NULL, NULL);
+    matrix *raw = new_stacked_pd_shared_x(Cm, Cn, n_blocks, partials);
     sp_free(partials);
     matrix *C = coalesce_spd_alloc_unchecked((stacked_pd *) raw);
     ((stacked_pd *) C)->pre_coalesce = (stacked_pd *) raw;
@@ -146,12 +152,14 @@ static void spd_blockwise_fill_coalesce_accumulate(const stacked_pd *spd_iter,
     if (C->base.nnz == 0) return;
 
     stacked_pd *raw = C->pre_coalesce;
+    memset(C->base.x, 0, C->base.nnz * sizeof(double));
     for (int k = 0; k < spd_iter->n_blocks; k++)
     {
+        /* the partials share one values buffer: add each into C before the
+           next one overwrites it */
         op(spd_iter->blocks[k], d, ctx, raw->blocks[k]);
+        coalesce_spd_accumulate_term(raw->blocks[k], C);
     }
-    memset(C->base.x, 0, C->base.nnz * sizeof(double));
-    coalesce_spd_fill_values_accumulate(raw, C);
 }
 
 // ----------------------------------------------------------------------------------
@@ -180,16 +188,18 @@ matrix *row_reduce_spd_alloc(const stacked_pd *A, const int *group, int m_out)
                                         row_reduce_partial_alloc, &ctx);
 }
 
+static void row_reduce_partial_fill(const permuted_dense *blk, const double *d,
+                                    const void *ctx, permuted_dense *Ck)
+{
+    (void) d;
+    (void) ctx;
+    row_reduce_pd_fill_values(blk, Ck);
+}
+
 void row_reduce_spd_fill_values(const stacked_pd *A, stacked_pd *C)
 {
-    if (C->base.nnz == 0) return;
-    stacked_pd *raw = C->pre_coalesce;
-    for (int k = 0; k < A->n_blocks; k++)
-    {
-        row_reduce_pd_fill_values(A->blocks[k], raw->blocks[k]);
-    }
-    memset(C->base.x, 0, C->base.nnz * sizeof(double));
-    coalesce_spd_fill_values_accumulate(raw, C);
+    spd_blockwise_fill_coalesce_accumulate(A, NULL, NULL, C,
+                                           row_reduce_partial_fill);
 }
 
 // ------------------------------------------------------------------------------------
@@ -205,8 +215,8 @@ share cells.The output groups cols of A by signature sig_C(c) = {k: c ∈ C_k}; 
    unique signature becomes one output PD with row_perm = group cols
    and col_perm = ⋃ C_k for k in the signature. No structural zeros.
    The output's `pre_coalesce` slot holds per-source scratch PDs (one symmetric
-   PD per source block, row_perm = col_perm = C_k) that
-   ATDA_spd_fill_values writes into.
+   PD per source block, row_perm = col_perm = C_k, all sharing one values
+   buffer) that ATDA_spd_fill_values writes into, one at a time.
 
    Note on per-block kernel choice: we use ATA_pd_alloc (rather than
    new_permuted_dense directly) because it also pre-sizes

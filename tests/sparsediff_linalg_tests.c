@@ -239,6 +239,9 @@ int main(void)
     mu_run_test(test_ATDA_spd_disjoint_cols, tests_run);
     mu_run_test(test_ATDA_spd_overlapping_cols, tests_run);
     mu_run_test(test_ATDA_spd_alloc_then_fill_values, tests_run);
+#ifdef SP_TRACK_MEMORY
+    mu_run_test(test_ATDA_spd_shared_cols_memory, tests_run);
+#endif
     mu_run_test(test_ATDA_spd_empty, tests_run);
     mu_run_test(test_BA_pd_spd_two_blocks_disjoint_cols, tests_run);
     mu_run_test(test_BA_pd_spd_only_one_block_contributes, tests_run);

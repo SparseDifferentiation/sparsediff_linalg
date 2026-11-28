@@ -296,9 +296,11 @@ static matrix *coalesce_spd_alloc_impl(const stacked_pd *A,
     matrix *C = new_stacked_pd(m, n, n_sigs, out_blocks, catalog_sig_p->data,
                                catalog_sig_data->data);
 
+    /* output block s is signature s, so row_to_sig is the row -> block map */
+    ((stacked_pd *) C)->row_to_block = row_to_sig;
+
     sp_free(out_blocks);
     int_csr_free(sig_to_rows);
-    sp_free(row_to_sig);
     iVec_free(catalog_sig_p);
     iVec_free(catalog_sig_data);
     int_csr_free(row_to_blocks);
@@ -375,7 +377,21 @@ void coalesce_spd_fill_values(const stacked_pd *src, stacked_pd *out)
     coalesce_spd_scatter(src, out, false);
 }
 
-void coalesce_spd_fill_values_accumulate(const stacked_pd *src, stacked_pd *out)
+void coalesce_spd_accumulate_term(const permuted_dense *term, stacked_pd *C)
 {
-    coalesce_spd_scatter(src, out, true);
+    for (int i = 0; i < term->m0; i++)
+    {
+        /* each global row lives in exactly one block of C */
+        int row = term->row_perm[i];
+        permuted_dense *out = C->blocks[C->row_to_block[row]];
+        double *out_row = out->X + out->row_inv[row] * out->n0;
+        const double *term_row = term->X + i * term->n0;
+
+        for (int j = 0; j < term->n0; j++)
+        {
+            int out_j = out->col_inv[term->col_perm[j]];
+            assert(out_j >= 0);
+            out_row[out_j] += term_row[j];
+        }
+    }
 }
