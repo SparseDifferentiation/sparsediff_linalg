@@ -10,6 +10,7 @@
 #include "sparsediff_linalg/matmul.h"
 #include "sparsediff_linalg/matrix.h"
 #include "test_helpers.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -875,6 +876,139 @@ const char *test_ATDA_spd_alloc_then_fill_values(void)
     free_matrix(A_m);
     return 0;
 }
+
+#ifdef SP_TRACK_MEMORY
+/* 16 blocks of 2 rows that all share cols [0, 64) and each add a small window
+   of their own, of varying width and overlapping the next block's. Every
+   per-block Gram then overlaps every other one, feeds several output blocks,
+   and the Grams differ in size. */
+#define ATDA_SHARED_N_BLOCKS 16
+#define ATDA_SHARED_M 32
+#define ATDA_SHARED_N 100
+
+static matrix *ATDA_shared_cols_fixture(double *A_dense)
+{
+    permuted_dense *blocks[ATDA_SHARED_N_BLOCKS];
+    memset(A_dense, 0, ATDA_SHARED_M * ATDA_SHARED_N * sizeof(double));
+    for (int k = 0; k < ATDA_SHARED_N_BLOCKS; k++)
+    {
+        int row_perm[2] = {2 * k, 2 * k + 1};
+        int col_perm[68];
+        int n0 = 64 + 2 + k % 3;
+        for (int j = 0; j < 64; j++)
+        {
+            col_perm[j] = j;
+        }
+        for (int j = 64; j < n0; j++)
+        {
+            col_perm[j] = 2 * k + j;
+        }
+
+        double X[2 * 68];
+        for (int i = 0; i < 2; i++)
+        {
+            for (int j = 0; j < n0; j++)
+            {
+                X[i * n0 + j] = 1.0 + 0.1 * k + 0.5 * i + 0.01 * j;
+                A_dense[row_perm[i] * ATDA_SHARED_N + col_perm[j]] = X[i * n0 + j];
+            }
+        }
+        blocks[k] = (permuted_dense *) new_permuted_dense(
+            ATDA_SHARED_M, ATDA_SHARED_N, 2, n0, row_perm, col_perm, X);
+    }
+    return new_stacked_pd(ATDA_SHARED_M, ATDA_SHARED_N, ATDA_SHARED_N_BLOCKS, blocks,
+                          NULL, NULL);
+}
+
+/* C must equal the dense A^T diag(d) A, with no entries outside it. */
+static int ATDA_shared_cols_matches(const stacked_pd *C, const double *A_dense,
+                                    const double *d)
+{
+    int nnz_ref = 0;
+    for (int r = 0; r < ATDA_SHARED_N; r++)
+    {
+        for (int c = 0; c < ATDA_SHARED_N; c++)
+        {
+            double ref = 0.0;
+            for (int i = 0; i < ATDA_SHARED_M; i++)
+            {
+                ref += A_dense[i * ATDA_SHARED_N + r] * d[i] *
+                       A_dense[i * ATDA_SHARED_N + c];
+            }
+            if (ref == 0.0) continue;
+            nnz_ref++;
+
+            int blk = C->row_to_block[r];
+            if (blk < 0) return 0;
+            const permuted_dense *Ck = C->blocks[blk];
+            int jj = Ck->col_inv[c];
+            if (jj < 0) return 0;
+            double val = Ck->X[Ck->row_inv[r] * Ck->n0 + jj];
+            if (fabs(val - ref) > 1e-9 * fabs(ref)) return 0;
+        }
+    }
+    return nnz_ref == C->base.nnz;
+}
+
+typedef struct
+{
+    const stacked_pd *A;
+    const double *d;
+    stacked_pd *C;
+} ATDA_spd_fill_args;
+
+static void run_ATDA_spd_fill(const void *ctx)
+{
+    const ATDA_spd_fill_args *a = (const ATDA_spd_fill_args *) ctx;
+    ATDA_spd_fill_values(a->A, a->d, a->C);
+}
+
+/* The per-block Grams are terms of a sum, so they must not be stored: beyond the
+   result, the alloc may keep one Gram's worth of values and the sources' work
+   buffers, not one Gram per block. */
+const char *test_ATDA_spd_shared_cols_memory(void)
+{
+    double A_dense[ATDA_SHARED_M * ATDA_SHARED_N];
+    matrix *A_m = ATDA_shared_cols_fixture(A_dense);
+    const stacked_pd *A = (const stacked_pd *) A_m;
+
+    size_t base, live, peak;
+    sp_memory_stats(&base, NULL);
+    sp_memory_reset_peak();
+    matrix *C_m = ATA_spd_alloc(A);
+    sp_memory_stats(&live, &peak);
+    stacked_pd *C = (stacked_pd *) C_m;
+
+    size_t result = (size_t) C->base.nnz * sizeof(double);
+    size_t sources = (size_t) A->base.nnz * sizeof(double);
+    /* measured: about 3.2x and 4.4x the result; storing every Gram gives about
+       11x and 21x */
+    mu_assert("live after alloc", live - base <= 4 * result + sources);
+    mu_assert("peak during alloc", peak - base <= 6 * result + sources);
+
+    double d[ATDA_SHARED_M];
+    for (int i = 0; i < ATDA_SHARED_M; i++)
+    {
+        d[i] = 1.0 + i;
+    }
+    ATDA_spd_fill_args args = {A, d, C};
+    run_ATDA_spd_fill(&args); /* warm-up */
+    mu_assert("fill must not allocate",
+              fill_is_alloc_free(run_ATDA_spd_fill, &args));
+    mu_assert("values", ATDA_shared_cols_matches(C, A_dense, d));
+
+    for (int i = 0; i < ATDA_SHARED_M; i++)
+    {
+        d[i] = 0.5 + (i % 5);
+    }
+    run_ATDA_spd_fill(&args);
+    mu_assert("values after refill", ATDA_shared_cols_matches(C, A_dense, d));
+
+    free_matrix(C_m);
+    free_matrix(A_m);
+    return 0;
+}
+#endif /* SP_TRACK_MEMORY */
 
 /* Empty source: output also empty; free safely. */
 const char *test_ATDA_spd_empty(void)

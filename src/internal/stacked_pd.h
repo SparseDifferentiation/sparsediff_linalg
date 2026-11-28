@@ -37,8 +37,15 @@ typedef struct stacked_pd
        step result in a stacked_pd with blocks that do not have disjoint row
        permutations. Such operations must incorporate a coalesce step that
        merges rows that appear in several blocks into a single block. This pointer
-       holds the raw spd before the coalesce step. */
+       holds the raw spd before the coalesce step. For the blockwise sums
+       C = sum_k f(block_k) it is a term workspace: its blocks carry each term's
+       structure but all alias one values buffer (see new_stacked_pd_shared_x). */
     struct stacked_pd *pre_coalesce;
+
+    /* Set on the output of a coalesce: row_to_block[i] is the block of this spd
+       that holds global row i, or -1 if no block does (length base.m). NULL
+       otherwise. */
+    int *row_to_block;
 
     /* lazily built CSR view */
     CSR_matrix *csr_cache;
@@ -63,6 +70,12 @@ matrix *new_stacked_pd_unchecked(int m, int n, int n_blocks, permuted_dense **bl
                                  const int *src_block_idx_p,
                                  const int *src_block_idx);
 
+/* Term workspace for a blockwise sum: an unchecked stacked_pd whose blocks all
+   alias one values buffer, sized for the largest block. Every block must come
+   in with X == NULL. Only one block's values are live at a time, so this is not
+   a valid matrix value-wise; it must only be used as pre_coalesce. */
+matrix *new_stacked_pd_shared_x(int m, int n, int n_blocks, permuted_dense **blocks);
+
 /* Filter-map over a stacked_pd's blocks. For each block of B, calls op(Bk,
    ctx). Drop blocks whose result has nnz == 0 and assembles the survivors into
    a new stacked_pd (dimensions Cm x Cn) with one source per output block. */
@@ -85,9 +98,9 @@ matrix *coalesce_spd_alloc_unchecked(const stacked_pd *A);
    values_version (the vtable fills that use it do). */
 void coalesce_spd_fill_values(const stacked_pd *A, stacked_pd *C);
 
-/* Same scatter as coalesce_spd_fill_values but with += instead of =. Caller is
-   responsible for zeroing C->base.x first. */
-void coalesce_spd_fill_values_accumulate(const stacked_pd *A, stacked_pd *C);
+/* C += term, where C is the output of a coalesce and term is one block of the
+   spd it was coalesced from. Caller zeroes C->base.x before the first term. */
+void coalesce_spd_accumulate_term(const permuted_dense *term, stacked_pd *C);
 
 /* Re-index `idx_map` in place from CSR ordering to spd-native ordering
    (block-major). Used by the matrix sums, which build idx_maps from a
