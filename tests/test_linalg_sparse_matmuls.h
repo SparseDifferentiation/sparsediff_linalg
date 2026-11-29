@@ -779,9 +779,7 @@ const char *test_gustavson_plan_matches_accumulator(void)
     return 0;
 }
 
-/* L with entries in few of its rows (the transpose of a Jacobian that touches
-   few variables): the fills that skip the empty rows match the ones that do
-   not. */
+/* L with entries in few of its rows: skipping the empty rows changes nothing. */
 const char *test_gustavson_fill_skips_empty_rows(void)
 {
     srand(13);

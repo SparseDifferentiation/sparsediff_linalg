@@ -272,7 +272,7 @@ int main(void)
     mu_run_test(test_fill_refreshes_sparse_operand_ATDA, tests_run);
     mu_run_test(test_ATA_matrices_matches_BTA, tests_run);
     mu_run_test(test_public_fills_bump_output, tests_run);
-    mu_run_test(test_transpose_and_csc_mirror_match_counting_fills, tests_run);
+    mu_run_test(test_transpose_and_csc_mirror_fills, tests_run);
 
     printf("\n--- Legacy oracle tests ---\n");
     mu_run_test(test_diag_csr_mult, tests_run);

@@ -563,10 +563,9 @@ const char *test_public_fills_bump_output(void)
     return 0;
 }
 
-/* The transpose and the CSC mirror of a sparse matrix are filled through a
-   permutation of the values. On a wide matrix with empty columns they match the
-   counting fills, for the first fill and for a refill after the values change. */
-const char *test_transpose_and_csc_mirror_match_counting_fills(void)
+/* The transpose and CSC mirror of a wide matrix with empty columns match the
+   counting fills, on the first fill and on a refill. */
+const char *test_transpose_and_csc_mirror_fills(void)
 {
     srand(21);
     CSR_matrix *csr = new_csr_random(9, 200, 0.02);
