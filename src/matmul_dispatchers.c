@@ -458,11 +458,14 @@ matrix *transpose_matrices_alloc(const matrix *A)
     {
         return transpose_spd_alloc((const stacked_pd *) A);
     }
-    /* A is sparse_matrix; the fill's AT_fill_values workspace is bound to AT */
+    /* A is sparse_matrix; the position in AT of each of A's values is bound to
+       AT, so the fill is one pass over the values */
     const CSR_matrix *csr = ((const sparse_matrix *) A)->csr;
-    int *iwork = (int *) sp_malloc((size_t) csr->n * sizeof(int));
-    sparse_matrix *AT = (sparse_matrix *) new_sparse_matrix(AT_alloc(csr, iwork));
-    AT->bound_iwork = iwork;
+    int *count = (int *) sp_malloc((csr->n > 0 ? csr->n : 1) * sizeof(int));
+    sparse_matrix *AT = (sparse_matrix *) new_sparse_matrix(AT_alloc(csr, count));
+    AT->bound_iwork = (int *) sp_malloc((csr->nnz > 0 ? csr->nnz : 1) * sizeof(int));
+    csr_transpose_perm(csr, AT->csr->p, count, AT->bound_iwork);
+    sp_free(count);
     return &AT->base;
 }
 
@@ -480,9 +483,13 @@ void transpose_matrices_fill_values(const matrix *A, matrix *AT)
     else
     {
         /* A is sparse_matrix */
-        sparse_matrix *sm_AT = (sparse_matrix *) AT;
-        AT_fill_values(((const sparse_matrix *) A)->csr, sm_AT->csr,
-                       sm_AT->bound_iwork);
+        const CSR_matrix *csr = ((const sparse_matrix *) A)->csr;
+        const int *perm = ((const sparse_matrix *) AT)->bound_iwork;
+        int nnz = csr->p[csr->m];
+        for (int jj = 0; jj < nnz; jj++)
+        {
+            AT->x[perm[jj]] = csr->x[jj];
+        }
     }
     matrix_values_changed(AT);
 }

@@ -18,6 +18,7 @@
 #include "internal/sparse_matrix.h"
 #include "internal/sparse_matrix_cache.h"
 
+#include "internal/CSR_matrix.h"
 #include "internal/csr_kernels.h"
 #include "internal/utils.h"
 #include "sparsediff_linalg/CSC_matrix.h"
@@ -37,6 +38,7 @@ void sparse_matrix_free(matrix *self)
     sp_free(sm->bound_iwork);
     sp_free(sm->bound_vwork);
     sp_free(sm->bound_dwork);
+    sp_free(sm->bound_rows);
     sp_free(sm);
 }
 
@@ -49,8 +51,12 @@ matrix *new_sparse_matrix(CSR_matrix *A);
 void sparse_matrix_ensure_csc_cache(sparse_matrix *sm)
 {
     if (sm->csc_cache != NULL) return;
-    sm->csc_iwork = (int *) sp_malloc(sm->csr->n * sizeof(int));
-    sm->csc_cache = csr_to_csc_alloc(sm->csr, sm->csc_iwork);
+    const CSR_matrix *A = sm->csr;
+    int *count = (int *) sp_malloc((A->n > 0 ? A->n : 1) * sizeof(int));
+    sm->csc_cache = csr_to_csc_alloc(A, count);
+    sm->csc_iwork = (int *) sp_malloc((A->nnz > 0 ? A->nnz : 1) * sizeof(int));
+    csr_transpose_perm(A, sm->csc_cache->p, count, sm->csc_iwork);
+    sp_free(count);
 
     /* Deliberately stale: the structure is built during the symbolic phase,
        before values are meaningful, so the first refresh must fill. */
@@ -65,7 +71,13 @@ const CSC_matrix *sparse_csc_fresh(const matrix *A)
     sparse_matrix_ensure_csc_cache(sm);
     if (sm->csc_seen != sm->base.values_version)
     {
-        csr_to_csc_fill_values(sm->csr, sm->csc_cache, sm->csc_iwork);
+        const double *src = sm->csr->x;
+        double *dst = sm->csc_cache->x;
+        int nnz = sm->csr->p[sm->csr->m];
+        for (int jj = 0; jj < nnz; jj++)
+        {
+            dst[sm->csc_iwork[jj]] = src[jj];
+        }
         sm->csc_seen = sm->base.values_version;
     }
     return sm->csc_cache;
@@ -274,6 +286,27 @@ matrix *sparse_product_alloc(const sparse_rows *L, int blocks, const CSR_matrix 
         /* no plan: the fill needs the accumulator instead */
         sm->bound_dwork = (double *) sp_malloc(C->n * sizeof(double));
     }
+
+    /* L often has one row per variable and entries in few of them: bind the
+       nonempty rows so the fill does not walk the rest */
+    int n_rows = 0;
+    for (int r = 0; r < L->m; r++)
+    {
+        n_rows += (L->p[r + 1] > L->p[r]);
+    }
+    if (n_rows < L->m)
+    {
+        sm->bound_rows = (int *) sp_malloc(((size_t) n_rows + 1) * sizeof(int));
+        sm->bound_rows[0] = n_rows;
+        n_rows = 0;
+        for (int r = 0; r < L->m; r++)
+        {
+            if (L->p[r + 1] > L->p[r])
+            {
+                sm->bound_rows[++n_rows] = r;
+            }
+        }
+    }
     return C;
 }
 
@@ -282,14 +315,19 @@ void sparse_product_fill_values(const sparse_rows *L, int blocks, const double *
 {
     assert(C->kind == MATRIX_SPARSE);
     sparse_matrix *sm = (sparse_matrix *) C;
+    const int *rows = (sm->bound_rows != NULL) ? sm->bound_rows + 1 : NULL;
+    int n_rows = (sm->bound_rows != NULL) ? sm->bound_rows[0] : L->m;
+
     if (sm->bound_iwork != NULL)
     {
-        gustavson_fill_values_planned(L, blocks, d, A, sm->bound_iwork, sm->csr);
+        gustavson_fill_values_planned_rows(L, rows, n_rows, blocks, d, A,
+                                           sm->bound_iwork, sm->csr);
     }
     else
     {
         assert(sm->bound_dwork != NULL);
-        gustavson_fill_values(L, blocks, d, A, sm->bound_dwork, sm->csr);
+        gustavson_fill_values_rows(L, rows, n_rows, blocks, d, A, sm->bound_dwork,
+                                   sm->csr);
     }
 }
 

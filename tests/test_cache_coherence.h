@@ -9,8 +9,10 @@
 #include "internal/matmul_kron.h"
 #include "internal/permuted_dense.h"
 #include "internal/sparse_matrix.h"
+#include "internal/sparse_matrix_cache.h"
 #include "internal/stacked_pd.h"
 #include "minunit.h"
+#include "sparsediff_linalg/CSC_matrix.h"
 #include "sparsediff_linalg/CSR_matrix.h"
 #include "sparsediff_linalg/matmul.h"
 #include "sparsediff_linalg/matmul_kron.h"
@@ -557,6 +559,49 @@ const char *test_public_fills_bump_output(void)
     free_matrix(A2);
 
     free_matrix(Bp);
+    free_matrix(A);
+    return 0;
+}
+
+/* The transpose and CSC mirror of a wide matrix with empty columns match the
+   counting fills, on the first fill and on a refill. */
+const char *test_transpose_and_csc_mirror_fills(void)
+{
+    srand(21);
+    CSR_matrix *csr = new_csr_random(9, 200, 0.02);
+    matrix *A = new_sparse_matrix(csr);
+    matrix *AT = transpose_matrices_alloc(A);
+    int *iwork = (int *) malloc(200 * sizeof(int));
+    CSR_matrix *AT_ref = AT_alloc(csr, iwork);
+    CSC_matrix *csc_ref = csr_to_csc_alloc(csr, iwork);
+    mu_assert("fixture has no entries", csr->nnz > 0);
+
+    for (int round = 0; round < 2; round++)
+    {
+        if (round == 1)
+        {
+            for (int jj = 0; jj < csr->nnz; jj++)
+                csr->x[jj] = 3.0 - 2.0 * csr->x[jj];
+            matrix_values_changed(A);
+        }
+        AT_fill_values(csr, AT_ref, iwork);
+        transpose_matrices_fill_values(A, AT);
+        mu_assert("transpose differs from AT_fill_values",
+                  memcmp(AT->x, AT_ref->x, csr->nnz * sizeof(double)) == 0);
+
+        csr_to_csc_fill_values(csr, csc_ref, iwork);
+        const CSC_matrix *csc = sparse_csc_fresh(A);
+        mu_assert("CSC mirror has the wrong structure",
+                  cmp_int_array(csc->p, csc_ref->p, 201) &&
+                      cmp_int_array(csc->i, csc_ref->i, csr->nnz));
+        mu_assert("CSC mirror differs from csr_to_csc_fill_values",
+                  memcmp(csc->x, csc_ref->x, csr->nnz * sizeof(double)) == 0);
+    }
+
+    free_CSC_matrix(csc_ref);
+    free_CSR_matrix(AT_ref);
+    free(iwork);
+    free_matrix(AT);
     free_matrix(A);
     return 0;
 }

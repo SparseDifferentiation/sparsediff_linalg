@@ -28,7 +28,8 @@
    used by the kernels that read a sparse operand by column (the left operand of
    B^T A, A in A^T A, a sparse operand under a dense-block kernel); it's allocated
    on first need and refilled by the fills that read it, guarded by csc_seen
-   against base.values_version. csc_iwork is the workspace for csr_to_csc. */
+   against base.values_version. csc_iwork (length csr->nnz) is the position in
+   the mirror of each CSR value, so a refill is one pass over the values. */
 typedef struct sparse_matrix
 {
     matrix base;
@@ -37,12 +38,13 @@ typedef struct sparse_matrix
     uint64_t csc_seen; /* base.values_version the csc_cache values reflect */
     int *csc_iwork;
     /* Int state bound by the alloc that produced this matrix and read by the
-       matching fill: transpose_matrices_alloc stores csr->n scratch for
-       transpose_matrices_fill_values; row_gather_alloc stores the base.m-long row
-       map for row_gather_fill_values; row_reduce_alloc stores the source-nnz-long
-       position map for row_reduce_fill_values; sparse_product_alloc stores the
-       plan for sparse_product_fill_values (or NULL, see below). NULL otherwise;
-       never touched by any other kernel. */
+       matching fill: transpose_matrices_alloc stores the position in the
+       transpose of each source value for transpose_matrices_fill_values;
+       row_gather_alloc stores the base.m-long row map for row_gather_fill_values;
+       row_reduce_alloc stores the source-nnz-long position map for
+       row_reduce_fill_values; sparse_product_alloc stores the plan for
+       sparse_product_fill_values (or NULL, see below). NULL otherwise; never touched
+       by any other kernel. */
     int *bound_iwork;
     /* Version state bound by vstack_matrices_alloc and read and updated by
        vstack_matrices_fill_values; NULL otherwise. Layout, see
@@ -51,6 +53,9 @@ typedef struct sparse_matrix
     /* Accumulator of length base.n bound by sparse_product_alloc for a product
        without a plan; NULL otherwise. */
     double *bound_dwork;
+    /* Nonempty rows of L bound by sparse_product_alloc, as [n_rows | rows], so
+       the fill skips the empty ones; NULL if L has no empty row. */
+    int *bound_rows;
 } sparse_matrix;
 
 /* Sparse x sparse product C = kron(I_blocks, L) D A (see gustavson.h) as a
