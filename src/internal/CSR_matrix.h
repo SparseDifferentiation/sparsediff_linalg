@@ -28,6 +28,12 @@ CSR_matrix *new_csr_copy_sparsity(const CSR_matrix *A);
 /* fills values of C = diag(d) @ A */
 void DA_csr_fill_values(const double *d, const CSR_matrix *A, CSR_matrix *C);
 
+/* perm[jj] = position in A^T's value array of A's jj-th entry, where ATp are
+   the row pointers of A^T in CSR (the column pointers of A in CSC). With it a
+   transpose fill is AT->x[perm[jj]] = A->x[jj], one pass over the entries.
+   count is a workspace of length A->n. */
+void csr_transpose_perm(const CSR_matrix *A, const int *ATp, int *count, int *perm);
+
 /* get value at position (row, col) in A */
 double csr_get_value(const CSR_matrix *A, int row, int col);
 

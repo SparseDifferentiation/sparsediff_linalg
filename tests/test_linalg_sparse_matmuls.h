@@ -661,8 +661,9 @@ static size_t lsm_count_terms(const sparse_rows *L, int blocks, const CSR_matrix
 }
 
 /* The planned fill gives the same bits as the accumulator fill, for the first
-   fill and for a refill after the values changed. Lm is blocks' L (m_L x n_L),
-   A has blocks * n_L rows. Frees Lm and A. */
+   fill and for a refill after the values changed, and both fills give the same
+   bits when they visit only the nonempty rows of L. Lm is blocks' L
+   (m_L x n_L), A has blocks * n_L rows. Frees Lm and A. */
 static const char *lsm_plan_vs_scratch(CSR_matrix *Lm, int blocks, CSR_matrix *A,
                                        int use_d)
 {
@@ -678,6 +679,14 @@ static const char *lsm_plan_vs_scratch(CSR_matrix *Lm, int blocks, CSR_matrix *A
     for (int k = 0; k < A->m; k++)
     {
         d[k] = 0.5 + 0.01 * k;
+    }
+
+    /* the nonempty rows of L */
+    int *rows = (int *) sp_malloc((Lm->m > 0 ? Lm->m : 1) * sizeof(int));
+    int n_rows = 0;
+    for (int i = 0; i < Lm->m; i++)
+    {
+        if (Lm->p[i + 1] > Lm->p[i]) rows[n_rows++] = i;
     }
 
     if ((plan != NULL) != (terms > 0))
@@ -700,8 +709,24 @@ static const char *lsm_plan_vs_scratch(CSR_matrix *Lm, int blocks, CSR_matrix *A
         {
             err = "plan: planned fill differs from accumulator fill";
         }
+
+        memset(C->x, 0xff, C->nnz * sizeof(double));
+        gustavson_fill_values_rows(&L, rows, n_rows, blocks, use_d ? d : NULL, A,
+                                   acc, C);
+        if (memcmp(ref, C->x, C->nnz * sizeof(double)) != 0)
+        {
+            err = "rows: accumulator fill over the nonempty rows differs";
+        }
+        memset(C->x, 0xff, C->nnz * sizeof(double));
+        gustavson_fill_values_planned_rows(&L, rows, n_rows, blocks,
+                                           use_d ? d : NULL, A, plan, C);
+        if (memcmp(ref, C->x, C->nnz * sizeof(double)) != 0)
+        {
+            err = "rows: planned fill over the nonempty rows differs";
+        }
     }
 
+    sp_free(rows);
     sp_free(d);
     sp_free(ref);
     sp_free(acc);
@@ -750,6 +775,21 @@ const char *test_gustavson_plan_matches_accumulator(void)
     mu_assert(err, err == NULL);
     err = lsm_plan_vs_scratch(new_csr_random_ex(8, 6, 0.0, -1, -1, -1), 1,
                               new_csr_random_ex(6, 5, 0.0, -1, -1, -1), 0);
+    mu_assert(err, err == NULL);
+    return 0;
+}
+
+/* L with entries in few of its rows (the transpose of a Jacobian that touches
+   few variables): the fills that skip the empty rows match the ones that do
+   not. */
+const char *test_gustavson_fill_skips_empty_rows(void)
+{
+    srand(13);
+    const char *err = lsm_plan_vs_scratch(new_csr_random(300, 12, 0.005), 1,
+                                          new_csr_random(12, 300, 0.01), 1);
+    mu_assert(err, err == NULL);
+    err = lsm_plan_vs_scratch(new_csr_random(200, 8, 0.01), 3,
+                              new_csr_random(24, 50, 0.1), 0);
     mu_assert(err, err == NULL);
     return 0;
 }

@@ -204,6 +204,18 @@ void AT_fill_values(const CSR_matrix *A, CSR_matrix *AT, int *iwork)
     }
 }
 
+void csr_transpose_perm(const CSR_matrix *A, const int *ATp, int *count, int *perm)
+{
+    memcpy(count, ATp, A->n * sizeof(int));
+    for (int i = 0; i < A->m; i++)
+    {
+        for (int jj = A->p[i]; jj < A->p[i + 1]; jj++)
+        {
+            perm[jj] = count[A->i[jj]]++;
+        }
+    }
+}
+
 double csr_get_value(const CSR_matrix *A, int row, int col)
 {
     for (int j = A->p[row]; j < A->p[row + 1]; j++)

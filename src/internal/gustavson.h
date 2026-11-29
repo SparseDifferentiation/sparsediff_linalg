@@ -63,4 +63,17 @@ void gustavson_fill_values_planned(const sparse_rows *L, int blocks, const doubl
                                    const CSR_matrix *A, const int *plan,
                                    CSR_matrix *C);
 
+/* The two fills restricted to rows of L: rows lists, in increasing order, the
+   n_rows rows to visit and must contain every nonempty row (NULL: all L->m
+   rows). With the nonempty rows the work is proportional to the entries and not
+   to L->m, which matters when L is the transpose of a Jacobian with entries in
+   few of its columns. Same values as the unrestricted fills, bit for bit. */
+void gustavson_fill_values_rows(const sparse_rows *L, const int *rows, int n_rows,
+                                int blocks, const double *d, const CSR_matrix *A,
+                                double *acc, CSR_matrix *C);
+void gustavson_fill_values_planned_rows(const sparse_rows *L, const int *rows,
+                                        int n_rows, int blocks, const double *d,
+                                        const CSR_matrix *A, const int *plan,
+                                        CSR_matrix *C);
+
 #endif /* INTERNAL_GUSTAVSON_H */

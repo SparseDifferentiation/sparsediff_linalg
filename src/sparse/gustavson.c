@@ -107,14 +107,22 @@ CSR_matrix *gustavson_alloc(const sparse_rows *L, int blocks, const CSR_matrix *
 void gustavson_fill_values(const sparse_rows *L, int blocks, const double *d,
                            const CSR_matrix *A, double *acc, CSR_matrix *C)
 {
+    gustavson_fill_values_rows(L, NULL, L->m, blocks, d, A, acc, C);
+}
+
+void gustavson_fill_values_rows(const sparse_rows *L, const int *rows, int n_rows,
+                                int blocks, const double *d, const CSR_matrix *A,
+                                double *acc, CSR_matrix *C)
+{
     int n_L = A->m / blocks;
-    int i, k, r, b, ii, jj;
+    int i, k, r, rr, b, ii, jj;
     assert(C->n == A->n && C->m == L->m * blocks && A->m == n_L * blocks);
 
     for (b = 0; b < blocks; b++)
     {
-        for (r = 0; r < L->m; r++)
+        for (rr = 0; rr < n_rows; rr++)
         {
+            r = (rows != NULL) ? rows[rr] : rr;
             i = b * L->m + r;
 
             /* C's row is exactly the union scattered below, so this zeroes
@@ -208,15 +216,24 @@ void gustavson_fill_values_planned(const sparse_rows *L, int blocks, const doubl
                                    const CSR_matrix *A, const int *plan,
                                    CSR_matrix *C)
 {
+    gustavson_fill_values_planned_rows(L, NULL, L->m, blocks, d, A, plan, C);
+}
+
+void gustavson_fill_values_planned_rows(const sparse_rows *L, const int *rows,
+                                        int n_rows, int blocks, const double *d,
+                                        const CSR_matrix *A, const int *plan,
+                                        CSR_matrix *C)
+{
     int n_L = A->m / blocks;
-    int k, r, b, ii, jj;
+    int k, r, rr, b, ii, jj;
     assert(C->n == A->n && C->m == L->m * blocks && A->m == n_L * blocks);
 
     memset(C->x, 0, C->nnz * sizeof(double));
     for (b = 0; b < blocks; b++)
     {
-        for (r = 0; r < L->m; r++)
+        for (rr = 0; rr < n_rows; rr++)
         {
+            r = (rows != NULL) ? rows[rr] : rr;
             for (ii = L->p[r]; ii < L->p[r + 1]; ii++)
             {
                 k = L->i[ii] + b * n_L;
