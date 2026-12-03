@@ -281,8 +281,14 @@ bool csr_pattern_is_rectangle(const CSR_matrix *A)
     for (int i = 0; i < A->m; i++)
     {
         int len = A->p[i + 1] - A->p[i];
-        if (len == 0) continue;
-        if (n0 == 0) n0 = len;
+        if (len == 0)
+        {
+            continue;
+        }
+        if (n0 == 0)
+        {
+            n0 = len;
+        }
         if (len != n0 ||
             memcmp(A->i, A->i + A->p[i], (size_t) n0 * sizeof(int)) != 0)
         {

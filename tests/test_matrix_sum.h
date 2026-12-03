@@ -23,7 +23,10 @@ static matrix *ms_sparse(int nnz, const int *rows, const int *cols)
         csr->i[j] = cols[j];
         csr->x[j] = j + 1.0;
     }
-    for (int i = 0; i < 4; i++) csr->p[i + 1] += csr->p[i];
+    for (int i = 0; i < 4; i++)
+    {
+        csr->p[i + 1] += csr->p[i];
+    }
     csr->nnz = nnz;
     return new_sparse_matrix(csr);
 }
@@ -32,7 +35,10 @@ static matrix *ms_sparse(int nnz, const int *rows, const int *cols)
 static matrix *ms_pd(int m0, int n0, const int *rows, const int *cols)
 {
     matrix *out = new_permuted_dense(4, 5, m0, n0, rows, cols, NULL);
-    for (int j = 0; j < out->nnz; j++) out->x[j] = 10.0 + j;
+    for (int j = 0; j < out->nnz; j++)
+    {
+        out->x[j] = 10.0 + j;
+    }
     return out;
 }
 
@@ -44,7 +50,10 @@ static matrix *ms_stacked(void)
     permuted_dense *blocks[2] = {(permuted_dense *) ms_pd(1, 2, r3, c02),
                                  (permuted_dense *) ms_pd(1, 3, r1, c024)};
     matrix *out = new_stacked_pd(4, 5, 2, blocks, NULL, NULL);
-    for (int j = 0; j < out->nnz; j++) out->x[j] = 20.0 + j;
+    for (int j = 0; j < out->nnz; j++)
+    {
+        out->x[j] = 20.0 + j;
+    }
     matrix_values_changed(out);
     return out;
 }
@@ -69,7 +78,10 @@ static const char *ms_check(matrix *A, matrix *B, matrix_kind kind)
     mu_assert("sum bumps version", C->values_version == version + 1);
     mu_assert("sum values", cmp_double_array(C->to_csr(C)->x, R->x, R->nnz));
 
-    for (int j = 0; j < A->nnz; j++) A->x[j] *= -2.0;
+    for (int j = 0; j < A->nnz; j++)
+    {
+        A->x[j] *= -2.0;
+    }
     matrix_values_changed(A);
     sum_scaled_matrices_fill_values(A, B, C, d1, d2);
     sum_scaled_csr_matrices_fill_values(A->to_csr(A), B->to_csr(B), R, d1, d2);
@@ -84,7 +96,10 @@ static const char *ms_check(matrix *A, matrix *B, matrix_kind kind)
 static const char *ms_check_and_free(matrix *A, matrix *B, matrix_kind kind)
 {
     const char *error = ms_check(A, B, kind);
-    if (B != A) free_matrix(B);
+    if (B != A)
+    {
+        free_matrix(B);
+    }
     free_matrix(A);
     return error;
 }
@@ -99,20 +114,29 @@ const char *test_sum_matrices_dense_result(void)
     const int in_r[2] = {1, 3}, in_c[2] = {2, 0};
     error = ms_check_and_free(ms_pd(2, 3, rect_rows, rect_cols),
                               ms_sparse(2, in_r, in_c), MATRIX_PERMUTED_DENSE);
-    if (error) return error;
+    if (error)
+    {
+        return error;
+    }
 
     /* a stacked_pd plus the one entry it is missing */
     const int miss_r[1] = {3}, miss_c[1] = {4};
     error = ms_check_and_free(ms_stacked(), ms_sparse(1, miss_r, miss_c),
                               MATRIX_PERMUTED_DENSE);
-    if (error) return error;
+    if (error)
+    {
+        return error;
+    }
 
     /* two sparse matrices that only cover the rectangle together */
     const int a_r[3] = {1, 1, 3}, a_c[3] = {0, 4, 2};
     const int b_r[3] = {1, 3, 3}, b_c[3] = {2, 0, 4};
     error = ms_check_and_free(ms_sparse(3, a_r, a_c), ms_sparse(3, b_r, b_c),
                               MATRIX_PERMUTED_DENSE);
-    if (error) return error;
+    if (error)
+    {
+        return error;
+    }
 
     /* an operand summed with itself */
     matrix *A = ms_pd(2, 3, rect_rows, rect_cols);
@@ -129,19 +153,28 @@ const char *test_sum_matrices_sparse_result(void)
     const int b_r[2] = {1, 3}, b_c[2] = {2, 0};
     error = ms_check_and_free(ms_sparse(3, a_r, a_c), ms_sparse(2, b_r, b_c),
                               MATRIX_SPARSE);
-    if (error) return error;
+    if (error)
+    {
+        return error;
+    }
 
     /* a stacked_pd plus a dense block outside its rows and columns */
     const int out_r[1] = {0}, out_c[1] = {1};
     error =
         ms_check_and_free(ms_stacked(), ms_pd(1, 1, out_r, out_c), MATRIX_SPARSE);
-    if (error) return error;
+    if (error)
+    {
+        return error;
+    }
 
     /* two dense blocks on different rows and columns */
     const int r1[1] = {1}, r3[1] = {3}, c02[2] = {0, 2}, c24[2] = {2, 4};
     error =
         ms_check_and_free(ms_pd(1, 2, r1, c02), ms_pd(1, 2, r3, c24), MATRIX_SPARSE);
-    if (error) return error;
+    if (error)
+    {
+        return error;
+    }
 
     /* an empty sum is not a block */
     return ms_check_and_free(ms_sparse(0, NULL, NULL), ms_sparse(0, NULL, NULL),
