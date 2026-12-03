@@ -43,8 +43,9 @@ typedef struct sparse_matrix
        row_gather_alloc stores the base.m-long row map for row_gather_fill_values;
        row_reduce_alloc stores the source-nnz-long position map for
        row_reduce_fill_values; sparse_product_alloc stores the plan for
-       sparse_product_fill_values (or NULL, see below). NULL otherwise; never touched
-       by any other kernel. */
+       sparse_product_fill_values (or NULL, see below); sum_matrices_alloc stores
+       its operand maps (see matrix_sum.c). NULL otherwise; never touched by any
+       other kernel. */
     int *bound_iwork;
     /* Version state bound by vstack_matrices_alloc and read and updated by
        vstack_matrices_fill_values; NULL otherwise. Layout, see

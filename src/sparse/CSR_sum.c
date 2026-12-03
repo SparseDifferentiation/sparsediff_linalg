@@ -23,11 +23,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-void sum_csr_alloc(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C)
+void sum_csr_alloc(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C,
+                   int *idx_map)
 {
     /* A and B must be different from C */
     assert(A != C && B != C);
 
+    int *map_A = idx_map;
+    int *map_B = idx_map + A->nnz;
     int cursor = 0;
 
     for (int row = 0; row < A->m; row++)
@@ -44,36 +47,34 @@ void sum_csr_alloc(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C)
             if (A->i[a_ptr] < B->i[b_ptr])
             {
                 C->i[cursor] = A->i[a_ptr];
-                a_ptr++;
+                map_A[a_ptr++] = cursor;
             }
             else if (B->i[b_ptr] < A->i[a_ptr])
             {
                 C->i[cursor] = B->i[b_ptr];
-                b_ptr++;
+                map_B[b_ptr++] = cursor;
             }
             else
             {
                 C->i[cursor] = A->i[a_ptr];
-                a_ptr++;
-                b_ptr++;
+                map_A[a_ptr++] = cursor;
+                map_B[b_ptr++] = cursor;
             }
             cursor++;
         }
 
         /* Copy remaining elements from A */
-        if (a_ptr < a_end)
+        for (; a_ptr < a_end; a_ptr++)
         {
-            int a_remaining = a_end - a_ptr;
-            memcpy(C->i + cursor, A->i + a_ptr, a_remaining * sizeof(int));
-            cursor += a_remaining;
+            C->i[cursor] = A->i[a_ptr];
+            map_A[a_ptr] = cursor++;
         }
 
         /* Copy remaining elements from B */
-        if (b_ptr < b_end)
+        for (; b_ptr < b_end; b_ptr++)
         {
-            int b_remaining = b_end - b_ptr;
-            memcpy(C->i + cursor, B->i + b_ptr, b_remaining * sizeof(int));
-            cursor += b_remaining;
+            C->i[cursor] = B->i[b_ptr];
+            map_B[b_ptr] = cursor++;
         }
     }
 

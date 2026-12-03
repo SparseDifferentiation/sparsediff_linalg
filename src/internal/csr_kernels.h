@@ -28,9 +28,11 @@
    `idx_map` (length `nnz`). Caller must zero `out` before calling. */
 void accumulator(const double *vals, int nnz, const int *idx_map, double *out);
 
-/* Compute sparsity pattern of C = A + B (and sets C->nnz). Internal: consumers
-   go through sum_matrices_* (matrix_sum.h). */
-void sum_csr_alloc(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C);
+/* Compute sparsity pattern of C = A + B (and sets C->nnz). Also fills idx_map
+   (length A->nnz + B->nnz, A's entries then B's) with the position in C->x of
+   each input nonzero. Internal: consumers go through sum_matrices_*. */
+void sum_csr_alloc(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C,
+                   int *idx_map);
 
 /* Fills values of C = A + B (assuming C's sparsity pattern is set) */
 void sum_csr_fill_values(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C);
