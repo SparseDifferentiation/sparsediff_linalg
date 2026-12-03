@@ -20,13 +20,17 @@
 
 #include "sparsediff_linalg/matrix.h"
 
-/* Fill sparsity of C = A + B. Uses CSR matrices internally. */
-void sum_matrices_alloc(matrix *A, matrix *B, matrix *C);
+/* Allocate C = A + B (same-shaped operands of any kind), values uninitialized.
+   A nonempty union that completely fills its active rows x columns is
+   permuted_dense; otherwise C is sparse. Caller owns C. */
+matrix *sum_matrices_alloc(matrix *A, matrix *B);
 
-/* Fill values of C = A + B. Uses CSR matrices internally. */
+/* Fill C = A + B. C must come from sum_matrices_alloc(A, B); operand structures
+   and order must be unchanged. Numerical zeros do not change the pattern. */
 void sum_matrices_fill_values(matrix *A, matrix *B, matrix *C);
 
-/* Fill values of C = diag(d1) * A + diag(d2) * B. Uses CSR matrices internally. */
+/* Fill C = diag(d1) * A + diag(d2) * B with the same allocation contract.
+   d1 and d2 have one entry per global row. */
 void sum_scaled_matrices_fill_values(matrix *A, matrix *B, matrix *C,
                                      const double *d1, const double *d2);
 

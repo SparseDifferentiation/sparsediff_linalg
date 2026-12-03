@@ -19,6 +19,7 @@
 #include "test_linalg_utils_matmul_chain_rule.h"
 #include "test_matmul_dispatchers.h"
 #include "test_matrix.h"
+#include "test_matrix_sum.h"
 #include "test_matrix_vstack.h"
 #include "test_permuted_dense.h"
 #include "test_row_gather.h"
@@ -35,6 +36,9 @@ int main(void)
     int tests_run = 0;
 
     printf("--- sparsediff_linalg Tests ---\n");
+    mu_run_test(test_binary_sum_patterns, tests_run);
+    mu_run_test(test_binary_sum_native_refill_and_product, tests_run);
+    mu_run_test(test_binary_sum_empty_and_large_shapes, tests_run);
     mu_run_test(test_sat_mul_int_clamps_on_overflow, tests_run);
     mu_run_test(test_row_gather_alloc_no_int_overflow, tests_run);
     mu_run_test(test_cblas_ddot, tests_run);
