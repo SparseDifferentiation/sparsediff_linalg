@@ -20,13 +20,13 @@
 
 #include "sparsediff_linalg/matrix.h"
 
-/* Fill sparsity of C = A + B. Uses CSR matrices internally. */
-void sum_matrices_alloc(matrix *A, matrix *B, matrix *C);
+/* Fill sparsity of C = A + B. */
+matrix *sum_matrices_alloc(matrix *A, matrix *B);
 
-/* Fill values of C = A + B. Uses CSR matrices internally. */
+/* Fill values of C = A + B. */
 void sum_matrices_fill_values(matrix *A, matrix *B, matrix *C);
 
-/* Fill values of C = diag(d1) * A + diag(d2) * B. Uses CSR matrices internally. */
+/* Fill values of C = diag(d1) @ A + diag(d2) @ B. */
 void sum_scaled_matrices_fill_values(matrix *A, matrix *B, matrix *C,
                                      const double *d1, const double *d2);
 

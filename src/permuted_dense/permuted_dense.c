@@ -17,6 +17,7 @@
  */
 #include "internal/permuted_dense.h"
 
+#include "internal/CSR_matrix.h"
 #include "internal/permuted_dense_linalg.h"
 #include "internal/utils.h"
 #include "sparsediff_linalg/cblas_wrapper.h"
@@ -320,6 +321,28 @@ matrix *new_permuted_dense_full(int m, int n, const double *data)
     matrix *out = new_permuted_dense(m, n, m, n, row_perm, col_perm, data);
     sp_free(row_perm);
     sp_free(col_perm);
+    return out;
+}
+
+matrix *permuted_dense_from_csr_alloc(const CSR_matrix *A)
+{
+    if (A->nnz == 0 || !csr_pattern_is_rectangle(A))
+    {
+        return NULL;
+    }
+
+    /* rows: the nonempty rows; columns: those of the first one, at A->i */
+    int *rows = (int *) sp_malloc((size_t) A->m * sizeof(int));
+    int m0 = 0;
+    for (int i = 0; i < A->m; i++)
+    {
+        if (A->p[i + 1] > A->p[i])
+        {
+            rows[m0++] = i;
+        }
+    }
+    matrix *out = new_permuted_dense(A->m, A->n, m0, A->nnz / m0, rows, A->i, NULL);
+    sp_free(rows);
     return out;
 }
 

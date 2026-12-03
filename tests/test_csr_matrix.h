@@ -1,9 +1,35 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "internal/CSR_matrix.h"
 #include "minunit.h"
 #include "sparsediff_linalg/CSR_matrix.h"
 #include "test_helpers.h"
+
+const char *test_csr_pattern_is_rectangle(void)
+{
+    /* rows 1 and 3 on columns {1, 4}, with empty rows around them */
+    int p[5] = {0, 0, 2, 2, 4};
+    int i[4] = {1, 4, 1, 4};
+    CSR_matrix A = {.p = p, .i = i, .x = NULL, .m = 4, .n = 6, .nnz = 4};
+    mu_assert("identical rows are a rectangle", csr_pattern_is_rectangle(&A));
+
+    i[3] = 5;
+    mu_assert("a different column is not", !csr_pattern_is_rectangle(&A));
+
+    int p_short[5] = {0, 0, 2, 2, 3};
+    CSR_matrix B = {.p = p_short, .i = i, .x = NULL, .m = 4, .n = 6, .nnz = 3};
+    mu_assert("a shorter row is not", !csr_pattern_is_rectangle(&B));
+
+    int p_one[5] = {0, 0, 0, 0, 2};
+    CSR_matrix C = {.p = p_one, .i = i, .x = NULL, .m = 4, .n = 6, .nnz = 2};
+    mu_assert("a single row is a rectangle", csr_pattern_is_rectangle(&C));
+
+    int p_empty[5] = {0, 0, 0, 0, 0};
+    CSR_matrix D = {.p = p_empty, .i = i, .x = NULL, .m = 4, .n = 6, .nnz = 0};
+    mu_assert("an empty pattern is a rectangle", csr_pattern_is_rectangle(&D));
+    return 0;
+}
 
 const char *test_transpose(void)
 {

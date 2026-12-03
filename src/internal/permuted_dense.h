@@ -65,8 +65,9 @@ struct permuted_dense
        matching fill: row_gather_alloc stores, per dense row of this PD, the
        dense row of the source it copies (length m0); row_reduce_alloc stores,
        per dense row of the source, the dense row of this PD it adds into
-       (length source m0). NULL otherwise; never touched by any other kernel
-       (unlike kernel_iwork). */
+       (length source m0); sum_matrices_alloc stores its operand maps (see
+       matrix_sum.c). NULL otherwise; never touched by any other kernel (unlike
+       kernel_iwork). */
     int *bound_iwork;
 
     /* Cached transpose of this PD as another permuted_dense, allocated lazily
@@ -83,6 +84,11 @@ void permuted_dense_ensure_kernel_dwork(const permuted_dense *A, size_t size);
 
 /* Destructor of the permuted_dense kind; free_matrix dispatches to it. */
 void permuted_dense_free(matrix *self);
+
+/* Allocate a PD with A's sorted CSR pattern, values uninitialized. Return NULL
+   if the pattern is empty or not one full rectangle. A is borrowed; its values
+   are neither read nor copied. */
+matrix *permuted_dense_from_csr_alloc(const CSR_matrix *A);
 
 /* CSR layout of a union of PD blocks with disjoint row_perms (a single PD, or
    the blocks of a stacked_pd) in an m-row matrix. Shared by the to_csr views

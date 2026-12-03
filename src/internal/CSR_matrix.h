@@ -21,9 +21,15 @@
 /* Private CSR helpers used inside the library only. */
 
 #include "sparsediff_linalg/CSR_matrix.h"
+#include <stdbool.h>
 
 /* Allocate a CSR with A's sparsity pattern copied and values uninitialized. */
 CSR_matrix *new_csr_copy_sparsity(const CSR_matrix *A);
+
+/* True iff the sparsity pattern is a full rectangle (rows x columns): every
+   nonempty row has the same columns. Columns must be sorted within each row.
+   An empty pattern is a rectangle. */
+bool csr_pattern_is_rectangle(const CSR_matrix *A);
 
 /* fills values of C = diag(d) @ A */
 void DA_csr_fill_values(const double *d, const CSR_matrix *A, CSR_matrix *C);

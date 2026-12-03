@@ -19,6 +19,7 @@
 #include "test_linalg_utils_matmul_chain_rule.h"
 #include "test_matmul_dispatchers.h"
 #include "test_matrix.h"
+#include "test_matrix_sum.h"
 #include "test_matrix_vstack.h"
 #include "test_permuted_dense.h"
 #include "test_row_gather.h"
@@ -41,6 +42,7 @@ int main(void)
     mu_run_test(test_A_transpose, tests_run);
     mu_run_test(test_transpose, tests_run);
     mu_run_test(test_AT_alloc_and_fill, tests_run);
+    mu_run_test(test_csr_pattern_is_rectangle, tests_run);
     mu_run_test(test_csr_to_csc_split, tests_run);
     mu_run_test(test_csc_to_csr_sparsity, tests_run);
     mu_run_test(test_csc_to_csr_values, tests_run);
@@ -87,6 +89,7 @@ int main(void)
     mu_run_test(test_sparse_vs_pd_mult_vec_blocks, tests_run);
     mu_run_test(test_pd_operator_BA_kron_vec, tests_run);
     mu_run_test(test_permuted_dense_to_csr_basic, tests_run);
+    mu_run_test(test_permuted_dense_from_csr_pattern, tests_run);
     mu_run_test(test_permuted_dense_to_csr_empty, tests_run);
     mu_run_test(test_permuted_dense_to_csr_full, tests_run);
     mu_run_test(test_permuted_dense_to_csr_single_row, tests_run);
@@ -187,6 +190,8 @@ int main(void)
     mu_run_test(test_BA_kron_dispatch_p1, tests_run);
     mu_run_test(test_BA_pd_spd_transpose_cache_refresh, tests_run);
     mu_run_test(test_BTA_pd_csc_transpose_cache_refresh, tests_run);
+    mu_run_test(test_sum_matrices_dense_result, tests_run);
+    mu_run_test(test_sum_matrices_sparse_result, tests_run);
     mu_run_test(test_sum_4_matrices_mixed_kinds, tests_run);
     mu_run_test(test_sum_n_matrices_mixed_kinds, tests_run);
     mu_run_test(test_sum_n_matrices_n1_n5, tests_run);
