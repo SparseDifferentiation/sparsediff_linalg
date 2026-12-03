@@ -273,3 +273,21 @@ void symmetrize_csr(const int *Ap, const int *Ai, int m, CSR_matrix *C)
 
     sp_free(counts);
 }
+
+bool csr_pattern_is_rectangle(const CSR_matrix *A)
+{
+    /* compare every nonempty row with the first one, which starts at A->i */
+    int n0 = 0;
+    for (int i = 0; i < A->m; i++)
+    {
+        int len = A->p[i + 1] - A->p[i];
+        if (len == 0) continue;
+        if (n0 == 0) n0 = len;
+        if (len != n0 ||
+            memcmp(A->i, A->i + A->p[i], (size_t) n0 * sizeof(int)) != 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}

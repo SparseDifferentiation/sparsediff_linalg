@@ -17,6 +17,7 @@
  */
 #include "internal/permuted_dense.h"
 
+#include "internal/CSR_matrix.h"
 #include "internal/permuted_dense_linalg.h"
 #include "internal/utils.h"
 #include "sparsediff_linalg/cblas_wrapper.h"
@@ -325,31 +326,16 @@ matrix *new_permuted_dense_full(int m, int n, const double *data)
 
 matrix *permuted_dense_from_csr_alloc(const CSR_matrix *A)
 {
-    if (A->nnz == 0) return NULL;
+    if (A->nnz == 0 || !csr_pattern_is_rectangle(A)) return NULL;
 
-    /* A sorted pattern is a full rectangle iff every nonempty row has the same
-       columns as the first nonempty row, which starts at A->i. */
-    int m0 = 0, n0 = 0;
+    /* rows: the nonempty rows; columns: those of the first one, at A->i */
+    int *rows = (int *) sp_malloc((size_t) A->m * sizeof(int));
+    int m0 = 0;
     for (int i = 0; i < A->m; i++)
     {
-        int width = A->p[i + 1] - A->p[i];
-        if (width == 0) continue;
-        if (m0 == 0) n0 = width;
-        if (width != n0 ||
-            memcmp(A->i, A->i + A->p[i], (size_t) n0 * sizeof(int)) != 0)
-        {
-            return NULL;
-        }
-        m0++;
+        if (A->p[i + 1] > A->p[i]) rows[m0++] = i;
     }
-
-    int *rows = (int *) sp_malloc((size_t) m0 * sizeof(int));
-    int r = 0;
-    for (int i = 0; i < A->m; i++)
-    {
-        if (A->p[i + 1] != A->p[i]) rows[r++] = i;
-    }
-    matrix *out = new_permuted_dense(A->m, A->n, m0, n0, rows, A->i, NULL);
+    matrix *out = new_permuted_dense(A->m, A->n, m0, A->nnz / m0, rows, A->i, NULL);
     sp_free(rows);
     return out;
 }
