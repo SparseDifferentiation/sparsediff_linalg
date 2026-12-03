@@ -25,8 +25,8 @@
 #include <assert.h>
 #include <string.h>
 
-static void sum_pd_bind_map(matrix *A, const CSR_matrix *csr,
-                            const permuted_dense *C, int *map);
+static void sum_pd_build_map(matrix *A, const CSR_matrix *csr,
+                             const permuted_dense *C, int *map);
 static void sum_pd_fill_values(const matrix *A, const matrix *B, matrix *C,
                                const double *d1, const double *d2);
 
@@ -46,8 +46,8 @@ matrix *sum_matrices_alloc(matrix *A, matrix *B)
 
     permuted_dense *pd = (permuted_dense *) out;
     pd->bound_iwork = (int *) sp_calloc((size_t) total, sizeof(int));
-    sum_pd_bind_map(A, A_csr, pd, pd->bound_iwork);
-    sum_pd_bind_map(B, B_csr, pd, pd->bound_iwork + A->nnz);
+    sum_pd_build_map(A, A_csr, pd, pd->bound_iwork);
+    sum_pd_build_map(B, B_csr, pd, pd->bound_iwork + A->nnz);
     free_CSR_matrix(csr);
     return out;
 }
@@ -164,8 +164,8 @@ void sum_n_matrices_fill_add(const matrix *op, int k, matrix *C)
     matrix_values_changed(C);
 }
 
-static void sum_pd_bind_map(matrix *A, const CSR_matrix *csr,
-                            const permuted_dense *C, int *map)
+static void sum_pd_build_map(matrix *A, const CSR_matrix *csr,
+                             const permuted_dense *C, int *map)
 {
     for (int i = 0; i < csr->m; i++)
     {
