@@ -67,6 +67,158 @@ static void binary_sum_dense(matrix *A, double *out)
             out[7 * i + csr->i[j]] = csr->x[j];
 }
 
+static const char *multi_sum_check(matrix *const *ops, int n, int four_way,
+                                   unsigned pattern, matrix_kind kind)
+{
+    double values[5][42], ref[42], got[42];
+    for (int k = 0; k < n; k++) binary_sum_dense(ops[k], values[k]);
+#ifdef SP_TRACK_MEMORY
+    size_t before_alloc, after_free;
+    sp_memory_stats(&before_alloc, NULL);
+#endif
+    matrix *C = four_way ? sum_4_matrices_alloc(ops[0], ops[1], ops[2], ops[3])
+                         : sum_n_matrices_alloc(ops, n);
+    mu_assert("multi sum kind and shape", C->kind == kind && C->m == 6 && C->n == 7);
+    CSR_matrix *csr = C->to_csr(C);
+    const int cols[3] = {0, 2, 6};
+    int nnz = 0;
+    for (int i = 0; i < 6; i++)
+    {
+        mu_assert("multi sum row pattern", csr->p[i] == nnz);
+        if (i % 2 == 0) continue;
+        for (int j = 0; j < 3; j++)
+            if (pattern & (1u << (3 * (i / 2) + j)))
+            {
+                mu_assert("multi sum column pattern",
+                          nnz < C->nnz && csr->i[nnz] == cols[j]);
+                nnz++;
+            }
+    }
+    mu_assert("multi sum exact nnz", C->nnz == nnz && csr->p[6] == nnz);
+    uint64_t seen =
+        ops[0]->kind == MATRIX_STACKED_PD ? ((stacked_pd *) ops[0])->csr_seen : 0;
+    for (int round = 0; round < 2; round++)
+    {
+        if (round)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                int duplicate = 0;
+                for (int j = 0; j < k; j++) duplicate |= ops[j] == ops[k];
+                if (!duplicate)
+                {
+                    for (int j = 0; j < ops[k]->nnz; j++) ops[k]->x[j] *= -2;
+                    matrix_values_changed(ops[k]);
+                }
+                for (int j = 0; j < 42; j++) values[k][j] *= -2;
+            }
+        }
+        uint64_t version = C->values_version;
+#ifdef SP_TRACK_MEMORY
+        size_t live, peak, after;
+        sp_memory_stats(&live, NULL);
+        sp_memory_reset_peak();
+#endif
+        if (four_way)
+            sum_4_matrices_fill_values(ops[0], ops[1], ops[2], ops[3], C);
+        else
+            sum_n_matrices_fill_values(ops, n, C);
+#ifdef SP_TRACK_MEMORY
+        sp_memory_stats(&after, &peak);
+        mu_assert("multi fill allocates", after == live && peak == live);
+#endif
+        mu_assert("multi fill bumps once", C->values_version == version + 1);
+        if (ops[0]->kind == MATRIX_STACKED_PD)
+            mu_assert("multi fill must not refresh stacked CSR",
+                      ((stacked_pd *) ops[0])->csr_seen == seen);
+        memset(ref, 0, sizeof(ref));
+        for (int k = 0; k < n; k++)
+            for (int j = 0; j < 42; j++) ref[j] += values[k][j];
+        binary_sum_dense(C, got);
+        mu_assert("multi sum native refill", cmp_double_array(got, ref, 42));
+    }
+    if (!four_way)
+    {
+        uint64_t version = C->values_version;
+#ifdef SP_TRACK_MEMORY
+        size_t live, peak, after;
+        sp_memory_stats(&live, NULL);
+        sp_memory_reset_peak();
+#endif
+        sum_n_matrices_fill_zero(C);
+        memset(ref, 0, sizeof(ref));
+        for (int k = 0; k < n; k++)
+        {
+            sum_n_matrices_fill_add(ops[k], k, C);
+            for (int j = 0; j < 42; j++)
+                ref[j] += values[k][j] * (k > 0 && ops[k] == ops[0] ? 3 : 1);
+            /* A later evaluation overwrites an already-consumed operand. */
+            if (k == 0)
+            {
+                for (int j = 0; j < ops[0]->nnz; j++) ops[0]->x[j] *= 3;
+                matrix_values_changed(ops[0]);
+            }
+        }
+#ifdef SP_TRACK_MEMORY
+        sp_memory_stats(&after, &peak);
+        mu_assert("incremental multi fill allocates", after == live && peak == live);
+#endif
+        mu_assert("incremental multi fill versions",
+                  C->values_version == version + (uint64_t) n + 1);
+        binary_sum_dense(C, got);
+        mu_assert("incremental multi fill consumes immediately",
+                  cmp_double_array(got, ref, 42));
+    }
+    for (int k = 0; k < n; k++)
+    {
+        memset(ops[k]->x, 0, (size_t) ops[k]->nnz * sizeof(double));
+        matrix_values_changed(ops[k]);
+    }
+    if (four_way)
+        sum_4_matrices_fill_values(ops[0], ops[1], ops[2], ops[3], C);
+    else
+        sum_n_matrices_fill_values(ops, n, C);
+    for (int j = 0; j < C->nnz; j++)
+        mu_assert("multi sum numerical zeros", C->x[j] == 0.0);
+    mu_assert("multi zeros keep structure", C->nnz == nnz && C->kind == kind);
+    free_matrix(C);
+#ifdef SP_TRACK_MEMORY
+    sp_memory_stats(&after_free, NULL);
+    mu_assert("multi sum workspace leak", after_free == before_alloc);
+#endif
+    return NULL;
+}
+
+const char *test_multi_sum_patterns_and_refills(void)
+{
+    const unsigned patterns[4][4] = {
+        {171, 292, 16, 64}, {171, 292, 16, 0}, {257, 16, 0, 0}, {0, 0, 0, 0}};
+    const matrix_kind kinds[4] = {MATRIX_STACKED_PD, MATRIX_PERMUTED_DENSE,
+                                  MATRIX_SPARSE, MATRIX_SPARSE};
+    for (int mode = 0; mode < 3; mode++)
+        for (int p = 0; p < 4; p++)
+        {
+            matrix *ops[5];
+            unsigned pattern = 0;
+            for (int k = 0; k < 4; k++)
+            {
+                ops[k] = binary_sum_fixture(p == 3 ? MATRIX_SPARSE : kinds[k],
+                                            patterns[p][k]);
+                pattern |= patterns[p][k];
+            }
+            ops[4] = ops[0];
+            const char *error =
+                multi_sum_check(ops, mode == 2 ? 5 : 4, mode == 0, pattern,
+                                p == 0 ? MATRIX_PERMUTED_DENSE : MATRIX_SPARSE);
+            for (int k = 0; k < 4; k++) free_matrix(ops[k]);
+            if (error) return error;
+        }
+    matrix *A = binary_sum_fixture(MATRIX_SPARSE, 511);
+    const char *error = multi_sum_check(&A, 1, 0, 511, MATRIX_PERMUTED_DENSE);
+    free_matrix(A);
+    return error;
+}
+
 static const char *binary_sum_check(matrix *A, matrix *B, unsigned pattern,
                                     matrix_kind kind)
 {

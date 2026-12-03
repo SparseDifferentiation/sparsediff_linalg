@@ -39,6 +39,7 @@ int main(void)
     mu_run_test(test_binary_sum_patterns, tests_run);
     mu_run_test(test_binary_sum_native_refill_and_product, tests_run);
     mu_run_test(test_binary_sum_empty_and_large_shapes, tests_run);
+    mu_run_test(test_multi_sum_patterns_and_refills, tests_run);
     mu_run_test(test_sat_mul_int_clamps_on_overflow, tests_run);
     mu_run_test(test_row_gather_alloc_no_int_overflow, tests_run);
     mu_run_test(test_cblas_ddot, tests_run);

@@ -29,6 +29,8 @@ static void sum_pd_bind_map(matrix *A, const CSR_matrix *csr,
                             const permuted_dense *C, int *map);
 static void sum_pd_fill_values(const matrix *A, const matrix *B, matrix *C,
                                const double *d1, const double *d2);
+static matrix *sum_mapped_alloc(CSR_matrix *csr, int *bound);
+static const int *sum_bound(const matrix *C);
 
 matrix *sum_matrices_alloc(matrix *A, matrix *B)
 {
@@ -112,17 +114,13 @@ matrix *sum_4_matrices_alloc(matrix *A, matrix *B, matrix *D, matrix *E)
         sp_free(maps[k]);
     }
 
-    sparse_matrix *out = (sparse_matrix *) new_sparse_matrix(csr);
-    out->bound_iwork = all;
-    return &out->base;
+    return sum_mapped_alloc(csr, all);
 }
 
 void sum_4_matrices_fill_values(const matrix *A, const matrix *B, const matrix *D,
                                 const matrix *E, matrix *C)
 {
-    assert(C->kind == MATRIX_SPARSE);
-    const int *map = ((sparse_matrix *) C)->bound_iwork;
-    assert(map != NULL);
+    const int *map = sum_bound(C);
 
     memset(C->x, 0, C->nnz * sizeof(double));
     accumulator(A->x, A->nnz, map, C->x);
@@ -139,14 +137,6 @@ void sum_4_matrices_fill_values(const matrix *A, const matrix *B, const matrix *
      [n | off_0 = 0, off_1, ..., off_n | map_0 | map_1 | ... | map_{n-1}]
    where map_k (length off_{k+1} - off_k = ops[k]->nnz) gives the position in
    C->x of operand k's j-th value. */
-static const int *sum_n_bound(const matrix *C)
-{
-    assert(C->kind == MATRIX_SPARSE);
-    const int *b = ((const sparse_matrix *) C)->bound_iwork;
-    assert(b != NULL);
-    return b;
-}
-
 matrix *sum_n_matrices_alloc(matrix *const *ops, int n)
 {
     assert(n >= 1);
@@ -179,14 +169,12 @@ matrix *sum_n_matrices_alloc(matrix *const *ops, int n)
     }
     sp_free(csrs);
 
-    sparse_matrix *out = (sparse_matrix *) new_sparse_matrix(csr);
-    out->bound_iwork = bound;
-    return &out->base;
+    return sum_mapped_alloc(csr, bound);
 }
 
 void sum_n_matrices_fill_values(matrix *const *ops, int n, matrix *C)
 {
-    const int *b = sum_n_bound(C);
+    const int *b = sum_bound(C);
     assert(n == b[0]);
     const int *map = b + n + 2;
 
@@ -201,20 +189,54 @@ void sum_n_matrices_fill_values(matrix *const *ops, int n, matrix *C)
 
 void sum_n_matrices_fill_zero(matrix *C)
 {
-    (void) sum_n_bound(C);
+    (void) sum_bound(C);
     memset(C->x, 0, C->nnz * sizeof(double));
     matrix_values_changed(C);
 }
 
 void sum_n_matrices_fill_add(const matrix *op, int k, matrix *C)
 {
-    const int *b = sum_n_bound(C);
+    const int *b = sum_bound(C);
     const int *off = b + 1;
     assert(k >= 0 && k < b[0]);
     assert(op->nnz == off[k + 1] - off[k]);
 
     accumulator(op->x, op->nnz, b + b[0] + 2 + off[k], C->x);
     matrix_values_changed(C);
+}
+
+static matrix *sum_mapped_alloc(CSR_matrix *csr, int *bound)
+{
+    /* A full rectangle has the same CSR and PD value order, so its destination
+       maps need no remapping. The result owns both its values and bound maps. */
+    matrix *out = permuted_dense_from_csr_alloc(csr);
+    if (out != NULL)
+    {
+        ((permuted_dense *) out)->bound_iwork = bound;
+        free_CSR_matrix(csr);
+    }
+    else
+    {
+        out = new_sparse_matrix(csr);
+        ((sparse_matrix *) out)->bound_iwork = bound;
+    }
+    return out;
+}
+
+static const int *sum_bound(const matrix *C)
+{
+    const int *bound;
+    if (C->kind == MATRIX_PERMUTED_DENSE)
+    {
+        bound = ((const permuted_dense *) C)->bound_iwork;
+    }
+    else
+    {
+        assert(C->kind == MATRIX_SPARSE);
+        bound = ((const sparse_matrix *) C)->bound_iwork;
+    }
+    assert(bound != NULL);
+    return bound;
 }
 
 static void sum_pd_bind_map(matrix *A, const CSR_matrix *csr,
