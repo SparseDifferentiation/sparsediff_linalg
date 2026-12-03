@@ -327,8 +327,8 @@ matrix *permuted_dense_from_csr_alloc(const CSR_matrix *A)
 {
     if (A->nnz == 0) return NULL;
 
-    /* A sorted pattern is a full rectangle iff every nonempty row has the
-       same columns. */
+    /* A sorted pattern is a full rectangle iff every nonempty row has the same
+       columns as the first nonempty row, which starts at A->i. */
     int m0 = 0, n0 = 0;
     for (int i = 0; i < A->m; i++)
     {

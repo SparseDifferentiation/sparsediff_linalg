@@ -36,9 +36,6 @@ int main(void)
     int tests_run = 0;
 
     printf("--- sparsediff_linalg Tests ---\n");
-    mu_run_test(test_binary_sum_patterns, tests_run);
-    mu_run_test(test_binary_sum_native_refill_and_product, tests_run);
-    mu_run_test(test_binary_sum_empty_and_large_shapes, tests_run);
     mu_run_test(test_sat_mul_int_clamps_on_overflow, tests_run);
     mu_run_test(test_row_gather_alloc_no_int_overflow, tests_run);
     mu_run_test(test_cblas_ddot, tests_run);
@@ -192,6 +189,8 @@ int main(void)
     mu_run_test(test_BA_kron_dispatch_p1, tests_run);
     mu_run_test(test_BA_pd_spd_transpose_cache_refresh, tests_run);
     mu_run_test(test_BTA_pd_csc_transpose_cache_refresh, tests_run);
+    mu_run_test(test_sum_matrices_dense_result, tests_run);
+    mu_run_test(test_sum_matrices_sparse_result, tests_run);
     mu_run_test(test_sum_4_matrices_mixed_kinds, tests_run);
     mu_run_test(test_sum_n_matrices_mixed_kinds, tests_run);
     mu_run_test(test_sum_n_matrices_n1_n5, tests_run);
