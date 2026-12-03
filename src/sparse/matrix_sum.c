@@ -41,6 +41,20 @@ static void sum_add_scaled_pd_block(const permuted_dense *A, const double *d,
     }
 }
 
+/* out += diag(d) * A for a CSR operand; map gives the position in out of each
+   value of A->x. */
+static void sum_add_scaled_csr(const CSR_matrix *A, const double *d, const int *map,
+                               double *out)
+{
+    for (int i = 0; i < A->m; i++)
+    {
+        for (int jj = A->p[i]; jj < A->p[i + 1]; jj++)
+        {
+            out[map[jj]] += d[i] * A->x[jj];
+        }
+    }
+}
+
 /* out += diag(d) * A (d == NULL: out += A), reading A->x in its own order; map
    gives the position in out of each value. */
 static void sum_add_operand(const matrix *A, const double *d, const int *map,
@@ -54,14 +68,7 @@ static void sum_add_operand(const matrix *A, const double *d, const int *map,
 
     if (A->kind == MATRIX_SPARSE)
     {
-        const CSR_matrix *csr = ((const sparse_matrix *) A)->csr;
-        for (int i = 0; i < A->m; i++)
-        {
-            for (int j = csr->p[i]; j < csr->p[i + 1]; j++)
-            {
-                out[map[j]] += d[i] * A->x[j];
-            }
-        }
+        sum_add_scaled_csr(((const sparse_matrix *) A)->csr, d, map, out);
     }
     else if (A->kind == MATRIX_PERMUTED_DENSE)
     {
