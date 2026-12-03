@@ -91,6 +91,7 @@ int main(void)
     mu_run_test(test_sparse_vs_pd_mult_vec_blocks, tests_run);
     mu_run_test(test_pd_operator_BA_kron_vec, tests_run);
     mu_run_test(test_permuted_dense_to_csr_basic, tests_run);
+    mu_run_test(test_permuted_dense_from_csr_pattern, tests_run);
     mu_run_test(test_permuted_dense_to_csr_empty, tests_run);
     mu_run_test(test_permuted_dense_to_csr_full, tests_run);
     mu_run_test(test_permuted_dense_to_csr_single_row, tests_run);

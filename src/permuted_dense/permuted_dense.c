@@ -323,6 +323,37 @@ matrix *new_permuted_dense_full(int m, int n, const double *data)
     return out;
 }
 
+matrix *permuted_dense_from_csr_alloc(const CSR_matrix *A)
+{
+    if (A->nnz == 0) return NULL;
+
+    /* A sorted pattern is a full rectangle iff every nonempty row has the
+       same columns. */
+    int m0 = 0, n0 = 0;
+    for (int i = 0; i < A->m; i++)
+    {
+        int width = A->p[i + 1] - A->p[i];
+        if (width == 0) continue;
+        if (m0 == 0) n0 = width;
+        if (width != n0 ||
+            memcmp(A->i, A->i + A->p[i], (size_t) n0 * sizeof(int)) != 0)
+        {
+            return NULL;
+        }
+        m0++;
+    }
+
+    int *rows = (int *) sp_malloc((size_t) m0 * sizeof(int));
+    int r = 0;
+    for (int i = 0; i < A->m; i++)
+    {
+        if (A->p[i + 1] != A->p[i]) rows[r++] = i;
+    }
+    matrix *out = new_permuted_dense(A->m, A->n, m0, n0, rows, A->i, NULL);
+    sp_free(rows);
+    return out;
+}
+
 static CSR_matrix *permuted_dense_to_csr_alloc(permuted_dense *A)
 {
     int m0 = A->m0;
