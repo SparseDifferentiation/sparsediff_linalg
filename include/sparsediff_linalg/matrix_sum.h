@@ -30,13 +30,6 @@ void sum_matrices_fill_values(matrix *A, matrix *B, matrix *C);
 void sum_scaled_matrices_fill_values(matrix *A, matrix *B, matrix *C,
                                      const double *d1, const double *d2);
 
-/* Fill sparsity of C = A + B + D + E. Uses CSR matrices internally. */
-matrix *sum_4_matrices_alloc(matrix *A, matrix *B, matrix *D, matrix *E);
-
-/* Fill values of C = A + B + D + E. Uses CSR matrices internally. */
-void sum_4_matrices_fill_values(const matrix *A, const matrix *B, const matrix *D,
-                                const matrix *E, matrix *C);
-
 /* Fill sparsity of C = ops[0] + ... + ops[n-1] (n >= 1, any kinds, same shape).
    Uses CSR matrices internally; C is a sparse_matrix. */
 matrix *sum_n_matrices_alloc(matrix *const *ops, int n);
