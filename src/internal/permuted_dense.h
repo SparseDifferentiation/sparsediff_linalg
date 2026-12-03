@@ -65,8 +65,9 @@ struct permuted_dense
        matching fill: row_gather_alloc stores, per dense row of this PD, the
        dense row of the source it copies (length m0); row_reduce_alloc stores,
        per dense row of the source, the dense row of this PD it adds into
-       (length source m0). NULL otherwise; never touched by any other kernel
-       (unlike kernel_iwork). */
+       (length source m0); binary sum stores native-value destination maps for
+       A then B (length A->nnz + B->nnz). NULL otherwise; never touched by any other
+       kernel (unlike kernel_iwork). */
     int *bound_iwork;
 
     /* Cached transpose of this PD as another permuted_dense, allocated lazily

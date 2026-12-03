@@ -547,8 +547,7 @@ const char *test_public_fills_bump_output(void)
     /* Sums (sparse outputs). */
     matrix *A2 = cc_make_A(CC_SPARSE);
     cc_scale(A2, 2.0);
-    matrix *S = new_sparse_matrix_alloc(6, 4, A->nnz + A2->nnz);
-    sum_matrices_alloc(A, A2, S);
+    matrix *S = sum_matrices_alloc(A, A2);
     v = S->values_version;
     sum_matrices_fill_values(A, A2, S);
     mu_assert("sum_matrices_fill_values bumps", cc_bumped_once(S, v));
