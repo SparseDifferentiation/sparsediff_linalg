@@ -25,20 +25,9 @@
 #include <string.h>
 
 static void sum_pd_bind_map(matrix *A, const CSR_matrix *csr,
-                            const permuted_dense *C, int *map)
-{
-    for (int i = 0; i < csr->m; i++)
-    {
-        for (int j = csr->p[i]; j < csr->p[i + 1]; j++)
-        {
-            map[j] = C->row_inv[i] * C->n0 + C->col_inv[csr->i[j]];
-        }
-    }
-    if (A->kind == MATRIX_STACKED_PD)
-    {
-        compose_csr_idx_map_for_spd(A, csr, map);
-    }
-}
+                            const permuted_dense *C, int *map);
+static void sum_pd_fill_values(const matrix *A, const matrix *B, matrix *C,
+                               const double *d1, const double *d2);
 
 matrix *sum_matrices_alloc(matrix *A, matrix *B)
 {
@@ -82,66 +71,6 @@ matrix *sum_matrices_alloc(matrix *A, matrix *B)
     sum_pd_bind_map(B, B_csr, pd, pd->bound_iwork + A->nnz);
     free_CSR_matrix(csr);
     return out;
-}
-
-static void sum_add_scaled_pd_block(const permuted_dense *A, const double *d,
-                                    const int *map, double *out)
-{
-    for (int i = 0; i < A->m0; i++)
-    {
-        double scale = d[A->row_perm[i]];
-        for (int j = 0; j < A->n0; j++)
-        {
-            int pos = i * A->n0 + j;
-            out[map[pos]] += scale * A->X[pos];
-        }
-    }
-}
-
-static void sum_add_operand(const matrix *A, const double *d, const int *map,
-                            double *out)
-{
-    if (d == NULL)
-    {
-        accumulator(A->x, A->nnz, map, out);
-        return;
-    }
-
-    if (A->kind == MATRIX_SPARSE)
-    {
-        const CSR_matrix *csr = ((const sparse_matrix *) A)->csr;
-        for (int i = 0; i < A->m; i++)
-        {
-            for (int j = csr->p[i]; j < csr->p[i + 1]; j++)
-            {
-                out[map[j]] += d[i] * A->x[j];
-            }
-        }
-    }
-    else if (A->kind == MATRIX_PERMUTED_DENSE)
-    {
-        sum_add_scaled_pd_block((const permuted_dense *) A, d, map, out);
-    }
-    else
-    {
-        assert(A->kind == MATRIX_STACKED_PD);
-        const stacked_pd *spd = (const stacked_pd *) A;
-        for (int k = 0; k < spd->n_blocks; k++)
-        {
-            sum_add_scaled_pd_block(spd->blocks[k], d, map, out);
-            map += spd->blocks[k]->base.nnz;
-        }
-    }
-}
-
-static void sum_pd_fill_values(const matrix *A, const matrix *B, matrix *C,
-                               const double *d1, const double *d2)
-{
-    const int *map = ((const permuted_dense *) C)->bound_iwork;
-    assert(map != NULL);
-    memset(C->x, 0, (size_t) C->nnz * sizeof(double));
-    sum_add_operand(A, d1, map, C->x);
-    sum_add_operand(B, d2, map + A->nnz, C->x);
 }
 
 void sum_matrices_fill_values(matrix *A, matrix *B, matrix *C)
@@ -254,4 +183,80 @@ void sum_n_matrices_fill_add(const matrix *op, int k, matrix *C)
 
     accumulator(op->x, op->nnz, b + b[0] + 2 + off[k], C->x);
     matrix_values_changed(C);
+}
+
+static void sum_pd_bind_map(matrix *A, const CSR_matrix *csr,
+                            const permuted_dense *C, int *map)
+{
+    for (int i = 0; i < csr->m; i++)
+    {
+        for (int j = csr->p[i]; j < csr->p[i + 1]; j++)
+        {
+            map[j] = C->row_inv[i] * C->n0 + C->col_inv[csr->i[j]];
+        }
+    }
+    if (A->kind == MATRIX_STACKED_PD)
+    {
+        compose_csr_idx_map_for_spd(A, csr, map);
+    }
+}
+
+static void sum_add_scaled_pd_block(const permuted_dense *A, const double *d,
+                                    const int *map, double *out)
+{
+    for (int i = 0; i < A->m0; i++)
+    {
+        double scale = d[A->row_perm[i]];
+        for (int j = 0; j < A->n0; j++)
+        {
+            int pos = i * A->n0 + j;
+            out[map[pos]] += scale * A->X[pos];
+        }
+    }
+}
+
+static void sum_add_operand(const matrix *A, const double *d, const int *map,
+                            double *out)
+{
+    if (d == NULL)
+    {
+        accumulator(A->x, A->nnz, map, out);
+        return;
+    }
+
+    if (A->kind == MATRIX_SPARSE)
+    {
+        const CSR_matrix *csr = ((const sparse_matrix *) A)->csr;
+        for (int i = 0; i < A->m; i++)
+        {
+            for (int j = csr->p[i]; j < csr->p[i + 1]; j++)
+            {
+                out[map[j]] += d[i] * A->x[j];
+            }
+        }
+    }
+    else if (A->kind == MATRIX_PERMUTED_DENSE)
+    {
+        sum_add_scaled_pd_block((const permuted_dense *) A, d, map, out);
+    }
+    else
+    {
+        assert(A->kind == MATRIX_STACKED_PD);
+        const stacked_pd *spd = (const stacked_pd *) A;
+        for (int k = 0; k < spd->n_blocks; k++)
+        {
+            sum_add_scaled_pd_block(spd->blocks[k], d, map, out);
+            map += spd->blocks[k]->base.nnz;
+        }
+    }
+}
+
+static void sum_pd_fill_values(const matrix *A, const matrix *B, matrix *C,
+                               const double *d1, const double *d2)
+{
+    const int *map = ((const permuted_dense *) C)->bound_iwork;
+    assert(map != NULL);
+    memset(C->x, 0, (size_t) C->nnz * sizeof(double));
+    sum_add_operand(A, d1, map, C->x);
+    sum_add_operand(B, d2, map + A->nnz, C->x);
 }
