@@ -9,6 +9,7 @@
 #include "internal/stacked_pd.h"
 #include "internal/stacked_pd_linalg.h"
 #include "internal/utils.h"
+#include "legacy/old_matrix_sum.h"
 #include "minunit.h"
 #include "sparsediff_linalg/CSC_matrix.h"
 #include "sparsediff_linalg/CSR_matrix.h"

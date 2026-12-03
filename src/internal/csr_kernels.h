@@ -40,14 +40,6 @@ void sum_scaled_csr_matrices_fill_values(const CSR_matrix *A, const CSR_matrix *
                                          CSR_matrix *C, const double *d1,
                                          const double *d2);
 
-/* Compute sparsity pattern of out = A + B + C + D. To fill the values in a single
-   pass, it also allocates (sp_malloc, caller frees) one idx_map per input:
-   idx_maps[k] has size equal to the nnz of the k-th input, and idx_maps[k][j] is
-   the position in out->x of that input's j-th nonzero (consumed by accumulator). */
-CSR_matrix *sum_4_csr_alloc(const CSR_matrix *A, const CSR_matrix *B,
-                            const CSR_matrix *C, const CSR_matrix *D,
-                            int *idx_maps[4]);
-
 /* Compute sparsity pattern of out = ops[0] + ... + ops[n-1] (n >= 1, all of the
    same shape). Also fills the caller-allocated idx_map, of length sum_k
    ops[k]->nnz: one segment per input, back to back, where entry j of input k's
