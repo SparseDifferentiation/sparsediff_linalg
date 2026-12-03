@@ -7,7 +7,11 @@
 #include "sparsediff_linalg/matrix_sum.h"
 #include "test_helpers.h"
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
+
+/* One mask per active row; bits 1, 2, 4 select global columns 0, 2, 6. */
+#define SUM_PATTERN(row1, row3, row5) ((row1) | ((row3) << 3) | ((row5) << 6))
 
 /* A 3x3 pattern embedded in noncontiguous global rows/columns. SPD blocks are
    deliberately not in global row order. */
@@ -31,12 +35,19 @@ static matrix *binary_sum_fixture(matrix_kind kind, unsigned pattern)
     }
     else if (kind == MATRIX_PERMUTED_DENSE)
     {
-        int rp[3], cp[3], nr = 0, nc = 0;
+        int row_perm[3], col_perm[3], nrows = 0, ncols = 0;
         for (int i = 0; i < 3; i++)
-            if (pattern & (7u << (3 * i))) rp[nr++] = rows[i];
+            if (pattern & (7u << (3 * i))) row_perm[nrows++] = rows[i];
         for (int j = 0; j < 3; j++)
-            if (pattern & (73u << j)) cp[nc++] = cols[j];
-        out = new_permuted_dense(6, 7, nr, nc, rp, cp, NULL);
+        {
+            for (int i = 0; i < 3; i++)
+                if (pattern & (1u << (3 * i + j)))
+                {
+                    col_perm[ncols++] = cols[j];
+                    break;
+                }
+        }
+        out = new_permuted_dense(6, 7, nrows, ncols, row_perm, col_perm, NULL);
     }
     else
     {
@@ -44,12 +55,12 @@ static matrix *binary_sum_fixture(matrix_kind kind, unsigned pattern)
         int count = 0;
         for (int k = 0; k < 3; k++)
         {
-            int i = (k + 1) % 3, cp[3], nc = 0;
+            int i = (k + 1) % 3, col_perm[3], ncols = 0;
             for (int j = 0; j < 3; j++)
-                if (pattern & (1u << (3 * i + j))) cp[nc++] = cols[j];
-            if (nc)
+                if (pattern & (1u << (3 * i + j))) col_perm[ncols++] = cols[j];
+            if (ncols)
                 blocks[count++] = (permuted_dense *) new_permuted_dense(
-                    6, 7, 1, nc, rows + i, cp, NULL);
+                    6, 7, 1, ncols, rows + i, col_perm, NULL);
         }
         out = new_stacked_pd(6, 7, count, blocks, NULL, NULL);
     }
@@ -219,20 +230,9 @@ const char *test_multi_sum_patterns_and_refills(void)
     return error;
 }
 
-static const char *binary_sum_check(matrix *A, matrix *B, unsigned pattern,
-                                    matrix_kind kind)
+static const char *binary_sum_check_pattern(matrix *C, unsigned pattern,
+                                            matrix_kind kind)
 {
-    double d1[6] = {7, -2, 9, 0, 3, 0.5};
-    double d2[6] = {-5, 0.25, 4, 3, 8, -1};
-    double a[42], b[42], got[42], ref[42];
-    /* Warm operand views before checking ownership of the sum and transpose. */
-    binary_sum_dense(A, a);
-    binary_sum_dense(B, b);
-#ifdef SP_TRACK_MEMORY
-    size_t before_alloc, after_free;
-    sp_memory_stats(&before_alloc, NULL);
-#endif
-    matrix *C = sum_matrices_alloc(A, B);
     mu_assert("binary sum kind", C->kind == kind);
     mu_assert("binary sum global shape", C->m == 6 && C->n == 7);
     CSR_matrix *csr = C->to_csr(C);
@@ -251,41 +251,70 @@ static const char *binary_sum_check(matrix *A, matrix *B, unsigned pattern,
             }
     }
     mu_assert("binary sum exact nnz", C->nnz == nnz && csr->p[6] == nnz);
+    return NULL;
+}
+
+static const char *binary_sum_check_fill(matrix *A, matrix *B, matrix *C, matrix *T,
+                                         const double *d1, const double *d2)
+{
+    double a[42], b[42], got[42], ref[42];
+    binary_sum_dense(A, a);
+    binary_sum_dense(B, b);
+    uint64_t version = C->values_version;
+#ifdef SP_TRACK_MEMORY
+    size_t live, peak, after;
+    sp_memory_stats(&live, NULL);
+    sp_memory_reset_peak();
+#endif
+    if (d1 != NULL)
+        sum_scaled_matrices_fill_values(A, B, C, d1, d2);
+    else
+        sum_matrices_fill_values(A, B, C);
+#ifdef SP_TRACK_MEMORY
+    sp_memory_stats(&after, &peak);
+    mu_assert("binary fill allocates", after == live && peak == live);
+#endif
+    mu_assert("binary fill bumps once", C->values_version == version + 1);
+    binary_sum_dense(C, got);
+    for (int j = 0; j < 42; j++)
+        ref[j] = d1 != NULL ? d1[j / 7] * a[j] + d2[j / 7] * b[j] : a[j] + b[j];
+    mu_assert("binary sum values", cmp_double_array(got, ref, 42));
+    transpose_matrices_fill_values(C, T);
+    CSR_matrix *tc = T->to_csr(T);
+    for (int i = 0; i < 7; i++)
+        for (int j = tc->p[i]; j < tc->p[i + 1]; j++)
+            mu_assert("binary transpose refill",
+                      fabs(tc->x[j] - ref[7 * tc->i[j] + i]) < 1e-12);
+    return NULL;
+}
+
+static const char *binary_sum_check(matrix *A, matrix *B, unsigned pattern,
+                                    matrix_kind kind)
+{
+    double d1[6] = {7, -2, 9, 0, 3, 0.5};
+    double d2[6] = {-5, 0.25, 4, 3, 8, -1};
+    /* Warm operand views before checking ownership of the sum and transpose. */
+    A->to_csr(A);
+    B->to_csr(B);
+#ifdef SP_TRACK_MEMORY
+    size_t before_alloc, after_free;
+    sp_memory_stats(&before_alloc, NULL);
+#endif
+    matrix *C = sum_matrices_alloc(A, B);
+    const char *error = binary_sum_check_pattern(C, pattern, kind);
+    if (error) return error;
     matrix *T = transpose_matrices_alloc(C);
-    for (int round = 0; round < 4; round++)
+    for (int refill = 0; refill < 2; refill++)
     {
-        if (round == 2)
+        if (refill)
         {
             for (int j = 0; j < B->nnz; j++) B->x[j] = 2.0 - B->x[j];
             matrix_values_changed(B);
         }
-        binary_sum_dense(A, a);
-        binary_sum_dense(B, b);
-        uint64_t version = C->values_version;
-#ifdef SP_TRACK_MEMORY
-        size_t live, peak, after;
-        sp_memory_stats(&live, NULL);
-        sp_memory_reset_peak();
-#endif
-        if (round % 2)
-            sum_scaled_matrices_fill_values(A, B, C, d1, d2);
-        else
-            sum_matrices_fill_values(A, B, C);
-#ifdef SP_TRACK_MEMORY
-        sp_memory_stats(&after, &peak);
-        mu_assert("binary fill allocates", after == live && peak == live);
-#endif
-        mu_assert("binary fill bumps once", C->values_version == version + 1);
-        binary_sum_dense(C, got);
-        for (int j = 0; j < 42; j++)
-            ref[j] = round % 2 ? d1[j / 7] * a[j] + d2[j / 7] * b[j] : a[j] + b[j];
-        mu_assert("binary sum values", cmp_double_array(got, ref, 42));
-        transpose_matrices_fill_values(C, T);
-        CSR_matrix *tc = T->to_csr(T);
-        for (int i = 0; i < 7; i++)
-            for (int j = tc->p[i]; j < tc->p[i + 1]; j++)
-                mu_assert("binary transpose refill",
-                          fabs(tc->x[j] - ref[7 * tc->i[j] + i]) < 1e-12);
+        error = binary_sum_check_fill(A, B, C, T, NULL, NULL);
+        if (error) return error;
+        error = binary_sum_check_fill(A, B, C, T, d1, d2);
+        if (error) return error;
     }
     if (A == B)
     {
@@ -298,7 +327,8 @@ static const char *binary_sum_check(matrix *A, matrix *B, unsigned pattern,
     memset(d2, 0, sizeof(d2));
     sum_scaled_matrices_fill_values(A, B, C, d1, d2);
     for (int j = 0; j < C->nnz; j++) mu_assert("zero scaled sum", C->x[j] == 0.0);
-    mu_assert("zero weights keep pattern", C->nnz == nnz && C->kind == kind);
+    error = binary_sum_check_pattern(C, pattern, kind);
+    if (error) return error;
     free_matrix(T);
     free_matrix(C);
 #ifdef SP_TRACK_MEMORY
@@ -310,46 +340,62 @@ static const char *binary_sum_check(matrix *A, matrix *B, unsigned pattern,
 
 const char *test_binary_sum_patterns(void)
 {
-    struct
+    const struct
     {
-        matrix_kind a, b;
-        unsigned pa, pb;
+        const char *name;
+        matrix_kind kind_a, kind_b;
+        unsigned pattern_a, pattern_b;
         matrix_kind result;
     } cases[] = {
-        {MATRIX_PERMUTED_DENSE, MATRIX_SPARSE, 511, 0, MATRIX_PERMUTED_DENSE},
-        {MATRIX_SPARSE, MATRIX_PERMUTED_DENSE, 273, 511, MATRIX_PERMUTED_DENSE},
-        {MATRIX_PERMUTED_DENSE, MATRIX_PERMUTED_DENSE, 219, 292,
-         MATRIX_PERMUTED_DENSE},
-        {MATRIX_SPARSE, MATRIX_SPARSE, 273, 238, MATRIX_PERMUTED_DENSE},
-        {MATRIX_STACKED_PD, MATRIX_STACKED_PD, 171, 340, MATRIX_PERMUTED_DENSE},
-        {MATRIX_STACKED_PD, MATRIX_PERMUTED_DENSE, 171, 511, MATRIX_PERMUTED_DENSE},
-        {MATRIX_STACKED_PD, MATRIX_SPARSE, 171, 340, MATRIX_PERMUTED_DENSE},
-        {MATRIX_SPARSE, MATRIX_SPARSE, 273, 236, MATRIX_SPARSE},
-        {MATRIX_PERMUTED_DENSE, MATRIX_PERMUTED_DENSE, 3, 384, MATRIX_SPARSE},
-        {MATRIX_SPARSE, MATRIX_SPARSE, 0, 0, MATRIX_SPARSE},
-        {MATRIX_PERMUTED_DENSE, MATRIX_SPARSE, 7, 0, MATRIX_PERMUTED_DENSE},
-        {MATRIX_PERMUTED_DENSE, MATRIX_SPARSE, 73, 0, MATRIX_PERMUTED_DENSE},
+        {"dense plus empty", MATRIX_PERMUTED_DENSE, MATRIX_SPARSE,
+         SUM_PATTERN(7, 7, 7), 0, MATRIX_PERMUTED_DENSE},
+        {"contained sparse", MATRIX_SPARSE, MATRIX_PERMUTED_DENSE,
+         SUM_PATTERN(1, 2, 4), SUM_PATTERN(7, 7, 7), MATRIX_PERMUTED_DENSE},
+        {"adjacent columns", MATRIX_PERMUTED_DENSE, MATRIX_PERMUTED_DENSE,
+         SUM_PATTERN(3, 3, 3), SUM_PATTERN(4, 4, 4), MATRIX_PERMUTED_DENSE},
+        {"complementary sparse", MATRIX_SPARSE, MATRIX_SPARSE, SUM_PATTERN(1, 2, 4),
+         SUM_PATTERN(6, 5, 3), MATRIX_PERMUTED_DENSE},
+        {"complementary stacked", MATRIX_STACKED_PD, MATRIX_STACKED_PD,
+         SUM_PATTERN(3, 5, 2), SUM_PATTERN(4, 2, 5), MATRIX_PERMUTED_DENSE},
+        {"contained stacked", MATRIX_STACKED_PD, MATRIX_PERMUTED_DENSE,
+         SUM_PATTERN(3, 5, 2), SUM_PATTERN(7, 7, 7), MATRIX_PERMUTED_DENSE},
+        {"stacked plus sparse", MATRIX_STACKED_PD, MATRIX_SPARSE,
+         SUM_PATTERN(3, 5, 2), SUM_PATTERN(4, 2, 5), MATRIX_PERMUTED_DENSE},
+        {"missing one entry", MATRIX_SPARSE, MATRIX_SPARSE, SUM_PATTERN(1, 2, 4),
+         SUM_PATTERN(4, 5, 3), MATRIX_SPARSE},
+        {"disjoint blocks", MATRIX_PERMUTED_DENSE, MATRIX_PERMUTED_DENSE,
+         SUM_PATTERN(3, 0, 0), SUM_PATTERN(0, 0, 6), MATRIX_SPARSE},
+        {"both empty", MATRIX_SPARSE, MATRIX_SPARSE, 0, 0, MATRIX_SPARSE},
+        {"single active row", MATRIX_PERMUTED_DENSE, MATRIX_SPARSE,
+         SUM_PATTERN(7, 0, 0), 0, MATRIX_PERMUTED_DENSE},
+        {"single active column", MATRIX_PERMUTED_DENSE, MATRIX_SPARSE,
+         SUM_PATTERN(1, 1, 1), 0, MATRIX_PERMUTED_DENSE},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     {
-        matrix *A = binary_sum_fixture(cases[i].a, cases[i].pa);
-        matrix *B = binary_sum_fixture(cases[i].b, cases[i].pb);
-        const char *error =
-            binary_sum_check(A, B, cases[i].pa | cases[i].pb, cases[i].result);
+        matrix *A = binary_sum_fixture(cases[i].kind_a, cases[i].pattern_a);
+        matrix *B = binary_sum_fixture(cases[i].kind_b, cases[i].pattern_b);
+        const char *error = binary_sum_check(
+            A, B, cases[i].pattern_a | cases[i].pattern_b, cases[i].result);
         free_matrix(B);
         free_matrix(A);
-        if (error) return error;
+        if (error)
+        {
+            fprintf(stderr, "%s: %s\n", cases[i].name, error);
+            return error;
+        }
     }
-    matrix *A = binary_sum_fixture(MATRIX_PERMUTED_DENSE, 511);
-    const char *error = binary_sum_check(A, A, 511, MATRIX_PERMUTED_DENSE);
+    unsigned full = SUM_PATTERN(7, 7, 7);
+    matrix *A = binary_sum_fixture(MATRIX_PERMUTED_DENSE, full);
+    const char *error = binary_sum_check(A, A, full, MATRIX_PERMUTED_DENSE);
     free_matrix(A);
     return error;
 }
 
 const char *test_binary_sum_native_refill_and_product(void)
 {
-    matrix *A = binary_sum_fixture(MATRIX_STACKED_PD, 171);
-    matrix *B = binary_sum_fixture(MATRIX_SPARSE, 340);
+    matrix *A = binary_sum_fixture(MATRIX_STACKED_PD, SUM_PATTERN(3, 5, 2));
+    matrix *B = binary_sum_fixture(MATRIX_SPARSE, SUM_PATTERN(4, 2, 5));
     matrix *C = sum_matrices_alloc(A, B);
     matrix *H = ATA_matrices_alloc(C);
     mu_assert("sum product remains dense", H->kind == MATRIX_PERMUTED_DENSE);
@@ -389,10 +435,13 @@ const char *test_binary_sum_native_refill_and_product(void)
 
 const char *test_binary_sum_empty_and_large_shapes(void)
 {
-    int shapes[3][2] = {{0, 7}, {6, 0}, {50000, 50000}};
+    const struct
+    {
+        int m, n, nnz;
+    } shapes[] = {{0, 7, 0}, {6, 0, 0}, {50000, 50000, 2}};
     for (int k = 0; k < 3; k++)
     {
-        int m = shapes[k][0], n = shapes[k][1], nnz = k == 2 ? 2 : 0;
+        int m = shapes[k].m, n = shapes[k].n, nnz = shapes[k].nnz;
         CSR_matrix *csr = new_CSR_matrix(m, n, nnz);
         memset(csr->p, 0, ((size_t) m + 1) * sizeof(int));
         if (nnz)
@@ -417,5 +466,7 @@ const char *test_binary_sum_empty_and_large_shapes(void)
     }
     return NULL;
 }
+
+#undef SUM_PATTERN
 
 #endif
