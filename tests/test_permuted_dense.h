@@ -13,6 +13,29 @@
 #include <stdlib.h>
 #include <string.h>
 
+const char *test_permuted_dense_from_csr_pattern(void)
+{
+    int p[5] = {0, 0, 2, 2, 4};
+    int i[4] = {1, 4, 1, 4};
+    CSR_matrix A = {.p = p, .i = i, .x = NULL, .m = 4, .n = 6, .nnz = 4};
+    matrix *C = permuted_dense_from_csr_alloc(&A);
+    mu_assert("rectangle recognized without values", C != NULL);
+    mu_assert("rectangle shape", C->m == 4 && C->n == 6);
+    mu_assert("rectangle pattern", cmp_sparsity(C, p, i, 4, 4));
+
+    i[3] = 5;
+    mu_assert("different columns are not a rectangle",
+              permuted_dense_from_csr_alloc(&A) == NULL);
+    mu_assert("output owns its pattern", C->to_csr(C)->i[3] == 4);
+
+    memset(p, 0, sizeof(p));
+    A.nnz = 0;
+    mu_assert("empty pattern is not promoted",
+              permuted_dense_from_csr_alloc(&A) == NULL);
+    free_matrix(C);
+    return NULL;
+}
+
 /* 5x6 matrix with a 3x2 dense block at rows {1, 2, 4}, cols {0, 3}:
 
        global view:

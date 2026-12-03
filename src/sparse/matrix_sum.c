@@ -17,6 +17,7 @@
  */
 #include "sparsediff_linalg/matrix_sum.h"
 #include "internal/csr_kernels.h"
+#include "internal/permuted_dense.h"
 #include "internal/sparse_matrix.h"
 #include "internal/stacked_pd.h"
 #include "internal/utils.h"
@@ -39,32 +40,10 @@ matrix *sum_matrices_alloc(matrix *A, matrix *B)
     const CSR_matrix *B_csr = B->to_csr(B);
     sum_csr_alloc(A_csr, B_csr, csr);
     CSR_trim(csr);
-    if (csr->nnz == 0) return new_sparse_matrix(csr);
 
-    /* A sorted union is a full rectangle iff every nonempty row has the same
-       columns. This avoids another global-column workspace or a density test. */
-    int m0 = 0, n0 = 0;
-    for (int i = 0; i < csr->m; i++)
-    {
-        int width = csr->p[i + 1] - csr->p[i];
-        if (width == 0) continue;
-        if (m0 == 0) n0 = width;
-        if (width != n0 ||
-            memcmp(csr->i, csr->i + csr->p[i], (size_t) n0 * sizeof(int)) != 0)
-        {
-            return new_sparse_matrix(csr);
-        }
-        m0++;
-    }
+    matrix *out = permuted_dense_from_csr_alloc(csr);
+    if (out == NULL) return new_sparse_matrix(csr);
 
-    int *rows = (int *) sp_malloc((size_t) m0 * sizeof(int));
-    int r = 0;
-    for (int i = 0; i < csr->m; i++)
-    {
-        if (csr->p[i + 1] != csr->p[i]) rows[r++] = i;
-    }
-    matrix *out = new_permuted_dense(A->m, A->n, m0, n0, rows, csr->i, NULL);
-    sp_free(rows);
     permuted_dense *pd = (permuted_dense *) out;
     pd->bound_iwork = (int *) sp_calloc((size_t) total, sizeof(int));
     sum_pd_bind_map(A, A_csr, pd, pd->bound_iwork);
