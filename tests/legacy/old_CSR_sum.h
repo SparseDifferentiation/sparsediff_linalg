@@ -33,6 +33,14 @@ void sum_csr_matrices(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C);
 void sum_scaled_csr_matrices(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C,
                              const double *d1, const double *d2);
 
+/* Fills values of C = A + B (assuming C's sparsity pattern is set) */
+void sum_csr_fill_values(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C);
+
+/* Fills values of C = diag(d1) * A + diag(d2) * B (assuming C's sparsity is set)*/
+void sum_scaled_csr_matrices_fill_values(const CSR_matrix *A, const CSR_matrix *B,
+                                         CSR_matrix *C, const double *d1,
+                                         const double *d2);
+
 /* forward declaration */
 struct int_double_pair;
 
