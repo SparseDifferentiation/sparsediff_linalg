@@ -1,7 +1,6 @@
 #ifndef TEST_MATRIX_SUM_H
 #define TEST_MATRIX_SUM_H
 
-#include "internal/csr_kernels.h"
 #include "legacy/old_CSR_sum.h"
 #include "minunit.h"
 #include "sparsediff_linalg/matrix_sum.h"

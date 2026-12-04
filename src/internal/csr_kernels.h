@@ -34,14 +34,6 @@ void accumulator(const double *vals, int nnz, const int *idx_map, double *out);
 void sum_csr_alloc(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C,
                    int *idx_map);
 
-/* Fills values of C = A + B (assuming C's sparsity pattern is set) */
-void sum_csr_fill_values(const CSR_matrix *A, const CSR_matrix *B, CSR_matrix *C);
-
-/* Fills values of C = diag(d1) * A + diag(d2) * B (assuming C's sparsity is set)*/
-void sum_scaled_csr_matrices_fill_values(const CSR_matrix *A, const CSR_matrix *B,
-                                         CSR_matrix *C, const double *d1,
-                                         const double *d2);
-
 /* Compute sparsity pattern of out = ops[0] + ... + ops[n-1] (n >= 1, all of the
    same shape). Also fills the caller-allocated idx_map, of length sum_k
    ops[k]->nnz: one segment per input, back to back, where entry j of input k's
